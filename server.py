@@ -7,7 +7,7 @@ TPad Server - 笔记本端控制服务器
     - pynput: 键盘鼠标控制
 """
 
-APP_VERSION = "V1.5.0"
+APP_VERSION = "V1.6.0"
 
 import asyncio
 import websockets
@@ -16,11 +16,14 @@ import json
 import time
 import datetime
 import threading
+import queue
+import concurrent.futures
 import os
 import sys
 import random
 import secrets
 import urllib.parse
+import uuid
 import subprocess
 import tkinter as tk
 from tkinter import ttk, font, messagebox, colorchooser
@@ -121,10 +124,273 @@ PAIR_CODE_LENGTH = 4
 # 绑定用户列表（持久化保存）：[{name, code}]
 bound_users = []
 
+# ============ 扫码绑定（这台手机 ↔ 这台电脑） ============
+# 电脑身份标识：首次运行生成并持久化，换网卡/换 IP/覆盖安装均不变
+IDENTITY_PATH = ''
+MACHINE_ID = ''
+
+# 已绑定的手机设备（持久化保存）：
+# [{device_id, device_name, platform, token, bound_at, last_ip, last_seen}]
+bindings = []
+MAX_BINDINGS = 50
+allow_scan_bind = True
+
+# server_config.json 读写锁（GUI 线程与 WebSocket 线程都会写）
+CONFIG_LOCK = threading.Lock()
+
+# 手动保存记录时的电脑端确认请求队列（WebSocket 线程 -> GUI 线程）
+bind_ask_queue = queue.Queue()
+
+
+def _is_hex_id(value, min_len=16, max_len=64):
+    """校验十六进制标识（machine_id/device_id/token）"""
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if len(text) < min_len or len(text) > max_len:
+        return False
+    return all(c in '0123456789abcdefABCDEF' for c in text)
+
+
+def _parse_kv(data):
+    """解析 a=1&b=2 形式的协议载荷（自动 URL 解码）"""
+    result = {}
+    for pair in (data or '').split('&'):
+        if '=' not in pair:
+            continue
+        key, value = pair.split('=', 1)
+        result[key] = urllib.parse.unquote(value)
+    return result
+
+
+def _read_config_file():
+    """读取 server_config.json，失败返回空字典"""
+    try:
+        if os.path.exists(CONFIG_PATH):
+            with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
+                return json.load(f) or {}
+    except Exception as e:
+        log(f'[配置] 读取失败: {e}')
+    return {}
+
+
+def load_machine_id():
+    """读取/生成电脑身份 machine_id（32 位 hex）"""
+    global MACHINE_ID, IDENTITY_PATH
+    candidates = []
+    if os.environ.get('APPDATA'):
+        candidates.append(os.path.join(os.environ['APPDATA'], 'BaibianController', 'identity.json'))
+    candidates.append(os.path.join(APP_DIR, 'identity.json'))
+
+    for path in candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f) or {}
+            mid = (data.get('machine_id') or '').strip()
+            if _is_hex_id(mid, 32, 32):
+                MACHINE_ID = mid.lower()
+                IDENTITY_PATH = path
+                return MACHINE_ID
+        except Exception as e:
+            log(f'[身份] 读取 {path} 失败: {e}')
+
+    mid = uuid.uuid4().hex
+    for path in candidates:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump({'machine_id': mid, 'created_at': int(time.time()), 'schema': 1},
+                          f, ensure_ascii=False, indent=2)
+            MACHINE_ID = mid
+            IDENTITY_PATH = path
+            print(f'[身份] 已生成电脑标识: {mid[:8]}**** ({path})')
+            return MACHINE_ID
+        except Exception as e:
+            log(f'[身份] 写入 {path} 失败: {e}')
+
+    # 都写不进去时仍在本次运行内保持一个稳定标识（重启会变，客户端需重新绑定）
+    MACHINE_ID = mid
+    IDENTITY_PATH = ''
+    log('[身份] 电脑标识未能持久化，本次运行内有效')
+    return MACHINE_ID
+
+
+def load_bindings():
+    """从 server_config.json 加载已绑定设备"""
+    global bindings, allow_scan_bind
+    config = _read_config_file()
+    raw = config.get('bindings')
+    bindings = [b for b in raw if isinstance(b, dict) and b.get('token')] if isinstance(raw, list) else []
+    allow_scan_bind = bool(config.get('allow_scan_bind', True))
+
+
+def save_bindings():
+    """仅更新 bindings / allow_scan_bind 键，保留其他设置"""
+    with CONFIG_LOCK:
+        config = _read_config_file()
+        config['bindings'] = bindings
+        config['allow_scan_bind'] = allow_scan_bind
+        try:
+            with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+                json.dump(config, f, ensure_ascii=False, indent=2)
+        except Exception as e:
+            log(f'[配置] 保存绑定设备失败: {e}')
+
+
+def find_binding_by_token(token):
+    """按 device_token 查找绑定记录"""
+    for item in bindings:
+        if item.get('token') == token:
+            return item
+    return None
+
+
+def handle_bind_request(data, client_ip):
+    """在已鉴权连接上处理 BIND_REQ，返回要回给客户端的文本"""
+    fields = _parse_kv(data)
+    if fields.get('v') != '1':
+        return 'BIND_FAIL|协议版本不支持'
+
+    device_id = (fields.get('device') or '').strip().lower()
+    if not _is_hex_id(device_id, 16, 64):
+        return 'BIND_FAIL|设备标识无效'
+
+    platform = (fields.get('platform') or '').strip()
+    if platform not in ('mp', 'harmony'):
+        return 'BIND_FAIL|平台标识无效'
+
+    if not allow_scan_bind:
+        return 'BIND_FAIL|电脑端已关闭扫码绑定'
+
+    device_name = (fields.get('name') or '').strip()[:32] or '手机'
+    token, error = _create_binding(device_id, device_name, platform, client_ip)
+    if error:
+        return f'BIND_FAIL|{error}'
+    machine_name = (get_network_name() or os.environ.get('COMPUTERNAME') or '电脑')[:24]
+    return (f'BIND_OK|token={token}&name={urllib.parse.quote(machine_name, safe="")}'
+            f'&did={MACHINE_ID}')
+
+
+def _create_binding(device_id, device_name, platform, client_ip):
+    """写入/轮换一条设备绑定，返回 (token, error)"""
+    now = int(time.time())
+    token = secrets.token_hex(16)
+
+    existing = None
+    for item in bindings:
+        if item.get('device_id') == device_id:
+            existing = item
+            break
+
+    if existing is None:
+        if len(bindings) >= MAX_BINDINGS:
+            return '', '绑定设备已达上限，请先在电脑端清理'
+        bindings.append({
+            'device_id': device_id,
+            'device_name': device_name,
+            'platform': platform,
+            'token': token,
+            'bound_at': now,
+            'last_ip': client_ip,
+            'last_seen': now,
+        })
+    else:
+        # 同一台手机重新绑定：轮换 token，旧 token 立即失效
+        existing.update({
+            'device_name': device_name,
+            'platform': platform,
+            'token': token,
+            'last_ip': client_ip,
+            'last_seen': now,
+        })
+
+    save_bindings()
+    print(f'[绑定] {device_name}({platform}) 绑定成功，token={token[:8]}****')
+    return token, ''
+
+
+async def handle_bind_ask(data, client_ip):
+    """手动保存记录时的授权确认：在电脑端弹窗，60 秒无人响应视为拒绝"""
+    fields = _parse_kv(data)
+    if fields.get('v') != '1':
+        return 'BIND_ASK_NO|协议版本不支持'
+
+    device_id = (fields.get('device') or '').strip().lower()
+    if not _is_hex_id(device_id, 16, 64):
+        return 'BIND_ASK_NO|设备标识无效'
+
+    platform = (fields.get('platform') or '').strip()
+    if platform not in ('mp', 'harmony'):
+        return 'BIND_ASK_NO|平台标识无效'
+
+    if not allow_scan_bind:
+        return 'BIND_ASK_NO|电脑端已关闭扫码绑定'
+
+    callback = (gui_callbacks or {}).get('on_bind_ask')
+    if not callback:
+        return 'BIND_ASK_NO|电脑端未启用确认界面'
+
+    device_name = (fields.get('name') or '').strip()[:32] or '手机'
+    future = concurrent.futures.Future()
+    bind_ask_queue.put({
+        'device_name': device_name,
+        'platform': platform,
+        'client_ip': client_ip,
+        'future': future,
+    })
+    print(f'[绑定确认] 等待电脑端确认: {device_name}({platform})')
+
+    allowed = False
+    try:
+        allowed = await asyncio.wait_for(asyncio.wrap_future(future), timeout=BIND_ASK_TIMEOUT)
+    except asyncio.TimeoutError:
+        allowed = False
+        if not future.done():
+            future.set_result(False)
+        print('[绑定确认] 超时未响应，按拒绝处理')
+
+    if not allowed:
+        return 'BIND_ASK_NO|用户拒绝或等待超时'
+
+    token, error = _create_binding(device_id, device_name, platform, client_ip)
+    if error:
+        return f'BIND_ASK_NO|{error}'
+
+    machine_name = (get_network_name() or os.environ.get('COMPUTERNAME') or '电脑')[:24]
+    return (f'BIND_ASK_OK|token={token}&name={urllib.parse.quote(machine_name, safe="")}'
+            f'&did={MACHINE_ID}')
+
+
+def handle_bind_check(data):
+    """只读查询：这台手机在电脑端是否已有免码记录（不创建、不轮换令牌）"""
+    fields = _parse_kv(data)
+    if fields.get('v') != '1':
+        return 'BIND_CHECK_NO|协议版本不支持'
+
+    device_id = (fields.get('device') or '').strip().lower()
+    if not _is_hex_id(device_id, 16, 64):
+        return 'BIND_CHECK_NO|设备标识无效'
+
+    for item in bindings:
+        if item.get('device_id') == device_id:
+            machine_name = (get_network_name() or os.environ.get('COMPUTERNAME') or '电脑')[:24]
+            return (f'BIND_CHECK_YES|token={item.get("token", "")}'
+                    f'&name={urllib.parse.quote(machine_name, safe="")}&did={MACHINE_ID}')
+
+    return 'BIND_CHECK_NO|没有对应的绑定记录'
+
+
+# 启动时加载电脑身份与已绑定设备（GUI 与无界面运行都需要）
+load_machine_id()
+load_bindings()
+
 # ============ 扫码连接状态 ============
 QR_TICKET_TTL = 180        # 一次性票据有效期（秒）
 QR_TICKET_KEEP = 4         # 同时保留的有效票据数（当前 + 最近几次，避免换码瞬间扫到旧码失败）
 SESSION_TTL = 1800         # 扫码会话有效期（秒）＝30 分钟，用于断线重连
+BIND_ASK_TIMEOUT = 120     # 手动保存授权确认超时（秒），超时视为拒绝
 SESSION_TTL_MINUTES = SESSION_TTL // 60   # 提示文案用，保持与会话有效期一致
 QR_SCHEME = 'tpad://connect'
 SERVER_SID = secrets.token_hex(4)   # 服务端实例标识（每次启动变化）
@@ -167,6 +433,16 @@ def generate_pair_code():
     if gui_callbacks and 'on_pair_code_update' in gui_callbacks:
         gui_callbacks['on_pair_code_update'](pair_code)
     return pair_code
+
+
+def _gen_unique_pair_code():
+    """生成一个未被「绑定用户管理」占用的 4 位连接码（用于自动填入默认信息）"""
+    used = {u.get('code') for u in bound_users}
+    for _ in range(100):
+        code = ''.join([str(random.randint(0, 9)) for _ in range(PAIR_CODE_LENGTH)])
+        if code not in used:
+            return code
+    return ''.join([str(random.randint(0, 9)) for _ in range(PAIR_CODE_LENGTH)])
 
 
 def _prune_tickets():
@@ -229,7 +505,7 @@ def get_local_ips():
 
 
 def build_qr_payload(ip, port, ticket, expire_ts):
-    """构造扫码载荷（v1）：tpad://connect?v=1&ip=..&port=..&tk=..&sid=..&exp=..&name=.."""
+    """构造扫码载荷（v1）：tpad://connect?v=1&ip=..&port=..&tk=..&sid=..&exp=..&name=..&did=.."""
     name = (get_network_name() or os.environ.get('COMPUTERNAME') or '')[:24]
     parts = [
         'v=1',
@@ -239,6 +515,7 @@ def build_qr_payload(ip, port, ticket, expire_ts):
         f'sid={SERVER_SID}',
         f'exp={expire_ts}',
         f'name={urllib.parse.quote(name, safe="")}',
+        f'did={MACHINE_ID}',
     ]
     return QR_SCHEME + '?' + '&'.join(parts)
 
@@ -903,7 +1180,7 @@ async def handle_connection(websocket):
     client_ip = client_addr[0] if client_addr else '未知'
     is_bound = False
     received_code = ''
-    auth_kind = ''  # bound: 绑定码 / pair: 动态码 / ticket: 扫码票据 / session: 扫码会话
+    auth_kind = ''  # bound: 绑定码 / pair: 动态码 / ticket: 扫码票据 / session: 扫码会话 / device: 已绑定设备令牌
 
     # 连接码验证：等待客户端发送配对码
     try:
@@ -918,18 +1195,22 @@ async def handle_connection(websocket):
         received_code = auth_message[5:]  # 去掉 'PAIR|' 前缀
         now = time.time()
 
-        # 校验顺序：1.扫码会话（断线重连） 2.扫码票据 3.绑定用户码（固定） 4.动态连接码（一次性）
+        # 校验顺序：1.扫码会话（断线重连） 2.扫码票据 3.已绑定设备令牌 4.绑定用户码（固定） 5.动态连接码（一次性）
         if received_code in sessions and sessions[received_code] > now:
             auth_kind = 'session'
         elif received_code in tickets and tickets[received_code] > now:
             auth_kind = 'ticket'
+        elif received_code.startswith('dt_') and find_binding_by_token(received_code[3:]):
+            auth_kind = 'device'
         elif any(u['code'] == received_code for u in bound_users):
             auth_kind = 'bound'
         elif received_code == pair_code:
             auth_kind = 'pair'
         else:
             # 区分失败原因，便于客户端给出准确提示
-            if received_code in dead_tickets or received_code in tickets:
+            if received_code.startswith('dt_'):
+                reason = '绑定已失效，请重新扫码绑定'
+            elif received_code in dead_tickets or received_code in tickets:
                 reason = '二维码已过期或已失效，请刷新服务端二维码'
                 if connected_clients >= 1:
                     # 已消费/过期的旧码 + 已有设备连接：直接点明占用原因
@@ -937,7 +1218,7 @@ async def handle_connection(websocket):
             elif received_code in sessions:
                 reason = f'会话已失效（有效期 {SESSION_TTL_MINUTES} 分钟），请重新扫码'
             else:
-                reason = '连接码错误'
+                reason = '连接码错误，电脑端未保存该连接码'
             await websocket.send(f'AUTH_FAIL|{reason}')
             print(f'[配对] 客户端 {client_ip} 鉴权失败: {reason}')
             await websocket.close()
@@ -969,6 +1250,16 @@ async def handle_connection(websocket):
             session_token = received_code
             is_bound = True
             print(f'[配对] 客户端 {client_ip} 通过扫码会话重连成功')
+        elif auth_kind == 'device':
+            # 已绑定设备：用长效 device_token 免码直连
+            binding = find_binding_by_token(received_code[3:])
+            if binding:
+                binding['last_ip'] = client_ip
+                binding['last_seen'] = int(now)
+                save_bindings()
+            session_token = new_session()
+            is_bound = True
+            print(f'[配对] 客户端 {client_ip} 通过已绑定设备令牌连接成功')
         elif auth_kind == 'bound':
             session_token = new_session()
             is_bound = True
@@ -979,7 +1270,10 @@ async def handle_connection(websocket):
             generate_pair_code()
             print(f'[配对] 客户端 {client_ip} 配对成功')
 
-        await websocket.send(f'AUTH_OK|配对成功|session={session_token}')
+        auth_ok = f'AUTH_OK|配对成功|session={session_token}'
+        if auth_kind == 'device':
+            auth_ok += '|bnd=1'
+        await websocket.send(auth_ok)
 
         # 扫码连接成功：票据已消费，自动关闭二维码弹窗（弹窗/托盘唤起共用同一实例）
         if auth_kind == 'ticket' and gui_callbacks and 'on_scan_connected' in gui_callbacks:
@@ -1043,6 +1337,41 @@ async def handle_connection(websocket):
                 handle_shutdown_command(cmd_type, data)
             elif cmd_type == 'REBOOT':
                 handle_reboot_command(cmd_type, data)
+            elif cmd_type == 'BIND_REQ':
+                # 绑定请求：仅在已鉴权的同一条连接上处理，回复 BIND_OK/BIND_FAIL
+                try:
+                    reply = handle_bind_request(data, client_ip)
+                    await websocket.send(reply)
+                except Exception as exc:
+                    log(f'[绑定] 处理失败: {exc}')
+                    try:
+                        await websocket.send('BIND_FAIL|绑定处理失败')
+                    except Exception:
+                        break
+                continue
+            elif cmd_type == 'BIND_CHECK':
+                # 只读查询：手机端「仅本机」记录连接成功后确认电脑端是否已有免码记录
+                try:
+                    await websocket.send(handle_bind_check(data))
+                except Exception as exc:
+                    log(f'[绑定查询] 处理失败: {exc}')
+                    try:
+                        await websocket.send('BIND_CHECK_NO|查询失败')
+                    except Exception:
+                        break
+                continue
+            elif cmd_type == 'BIND_ASK':
+                # 手动保存记录：需要在电脑端弹窗确认，60 秒超时视为拒绝
+                try:
+                    reply = await handle_bind_ask(data, client_ip)
+                    await websocket.send(reply)
+                except Exception as exc:
+                    log(f'[绑定确认] 处理失败: {exc}')
+                    try:
+                        await websocket.send('BIND_ASK_NO|绑定确认处理失败')
+                    except Exception:
+                        break
+                continue
 
             try:
                 await websocket.send(f"OK|{cmd_type}")
@@ -1058,6 +1387,8 @@ async def handle_connection(websocket):
             heartbeat_task.cancel()
             try:
                 await heartbeat_task
+            except asyncio.CancelledError:
+                pass
             except Exception:
                 pass
         connected_clients -= 1
@@ -1350,8 +1681,9 @@ class SwordCursorOverlay:
 class UserManagerWindow:
     """绑定用户管理窗口：列表可点击填充，保存按名称判断新增/覆盖"""
 
-    def __init__(self, master, save_callback, prefill_code=''):
+    def __init__(self, master, save_callback, prefill_code='', prefill_name='', on_saved=None):
         self.save_callback = save_callback
+        self.on_saved = on_saved
         self.window = tk.Toplevel(master)
         self.window.title("绑定用户管理")
         self.window.geometry("380x480")
@@ -1361,7 +1693,9 @@ class UserManagerWindow:
         self.window.grab_set()
 
         self._build_ui()
-        # 预填连接码（来自"保存当前连接"）
+        # 预填名称/连接码（"保存当前连接" 或 手机免码连接自动确认）
+        if prefill_name:
+            self.name_entry.insert(0, prefill_name)
         if prefill_code:
             self.code_entry.insert(0, prefill_code)
             self.name_entry.focus_set()
@@ -1515,22 +1849,23 @@ class UserManagerWindow:
             self.save_callback()
 
     def _save(self):
-        """保存：名称不存在则新增，存在则确认覆盖"""
+        """保存：名称不存在则新增并提示成功；存在则确认覆盖，选是覆盖并关闭"""
         global bound_users
         name = self.name_entry.get().strip()
         code = self.code_entry.get().strip()
 
         if not name:
-            messagebox.showwarning("提示", "请输入名称")
+            messagebox.showwarning("提示", "请输入名称", parent=self.window)
             return
         if not code or len(code) != 4 or not code.isdigit():
-            messagebox.showwarning("提示", "连接码需为4位数字")
+            messagebox.showwarning("提示", "连接码需为4位数字", parent=self.window)
             return
 
         # 检查连接码是否与其他用户重复
         for u in bound_users:
             if u['code'] == code and u['name'] != name:
-                messagebox.showwarning("提示", f"连接码 {code} 已被用户「{u['name']}」使用，请更换")
+                messagebox.showwarning("提示", f"连接码 {code} 已被用户「{u['name']}」使用，请更换",
+                                       parent=self.window)
                 return
 
         # 按名称查重
@@ -1540,8 +1875,11 @@ class UserManagerWindow:
                 existing_idx = i
                 break
 
-        if existing_idx is not None:
-            if not messagebox.askyesno("确认覆盖", f"用户「{name}」已存在，是否覆盖其连接码？"):
+        is_overwrite = existing_idx is not None
+        if is_overwrite:
+            # 选「否」留在当前窗口，不改动已有记录
+            if not messagebox.askyesno("确认覆盖", f"用户「{name}」已存在，是否覆盖其连接码？",
+                                       parent=self.window):
                 return
             bound_users[existing_idx]['code'] = code
         else:
@@ -1549,6 +1887,135 @@ class UserManagerWindow:
 
         self._refresh_list()
         self.save_callback()
+
+        if self.on_saved:
+            try:
+                self.on_saved(name, code)
+            except Exception as e:
+                log(f'[绑定用户管理] 保存回调失败: {e}')
+
+        # 新建记录：确认提示后关闭；覆盖：直接关闭
+        if not is_overwrite and self.on_saved is None:
+            messagebox.showinfo("保存成功", f"用户「{name}」已保存。", parent=self.window)
+
+        try:
+            self.window.destroy()
+        except Exception:
+            pass
+
+
+class BindingsWindow:
+    """已绑定设备管理窗口：查看/删除扫码绑定的手机，控制是否允许扫码绑定"""
+
+    def __init__(self, master):
+        self.window = tk.Toplevel(master)
+        self.window.title("已绑定设备")
+        self.window.geometry("420x460")
+        self.window.resizable(False, False)
+        self.window.configure(bg='#f0f0f0')
+        self.window.transient(master)
+        self.window.grab_set()
+
+        self._build_ui()
+        self._refresh_list()
+
+    def _build_ui(self):
+        list_frame = tk.Frame(self.window, bg='#f0f0f0')
+        list_frame.pack(fill='both', expand=True, padx=15, pady=(15, 5))
+
+        tk.Label(list_frame, text="已绑定设备（扫码绑定）", font=('微软雅黑', 11, 'bold'),
+                 fg='#2c3e50', bg='#f0f0f0').pack(anchor='w')
+        tk.Label(list_frame, text="删除后该手机需要重新扫码绑定，无法再用绑定免码连接",
+                 font=('微软雅黑', 9), fg='#95a5a6', bg='#f0f0f0').pack(anchor='w', pady=(2, 4))
+
+        header = tk.Frame(list_frame, bg='#ecf0f1')
+        header.pack(fill='x', pady=(4, 0))
+        tk.Label(header, text="设备", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+                 bg='#ecf0f1', width=16, anchor='w').pack(side='left', padx=(8, 0))
+        tk.Label(header, text="平台", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+                 bg='#ecf0f1', width=8, anchor='w').pack(side='left')
+        tk.Label(header, text="操作", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+                 bg='#ecf0f1', width=6, anchor='center').pack(side='right', padx=(0, 8))
+
+        list_container = tk.Frame(list_frame, bg='white')
+        list_container.pack(fill='both', expand=True, pady=(4, 0))
+
+        self.list_canvas = tk.Canvas(list_container, bg='white', highlightthickness=0)
+        list_scrollbar = ttk.Scrollbar(list_container, orient='vertical', command=self.list_canvas.yview)
+        self.list_inner = tk.Frame(self.list_canvas, bg='white')
+        self.list_inner.bind(
+            '<Configure>',
+            lambda e: self.list_canvas.configure(scrollregion=self.list_canvas.bbox('all'))
+        )
+        self.list_canvas.create_window((0, 0), window=self.list_inner, anchor='nw')
+        self.list_canvas.configure(yscrollcommand=list_scrollbar.set)
+        self.list_canvas.pack(side='left', fill='both', expand=True)
+        list_scrollbar.pack(side='right', fill='y')
+
+        bottom = tk.Frame(self.window, bg='#f0f0f0')
+        bottom.pack(fill='x', padx=15, pady=(8, 12))
+
+        self.allow_var = tk.BooleanVar(value=allow_scan_bind)
+        tk.Checkbutton(
+            bottom, text="允许扫码绑定新设备", variable=self.allow_var,
+            font=('微软雅黑', 10), fg='#2c3e50', bg='#f0f0f0',
+            activebackground='#f0f0f0', selectcolor='white',
+            command=self._toggle_allow
+        ).pack(side='left')
+
+        tk.Button(
+            bottom, text="关闭", font=('微软雅黑', 10),
+            fg='#7f8c8d', bg='#ecf0f1', relief='flat', cursor='hand2',
+            command=self.window.destroy
+        ).pack(side='right', ipadx=12, padx=(8, 0))
+
+    def _toggle_allow(self):
+        global allow_scan_bind
+        allow_scan_bind = bool(self.allow_var.get())
+        save_bindings()
+        log(f'[绑定] 扫码绑定已{"开启" if allow_scan_bind else "关闭"}')
+
+    def _refresh_list(self):
+        for widget in self.list_inner.winfo_children():
+            widget.destroy()
+
+        if not bindings:
+            tk.Label(self.list_inner, text="暂无已绑定设备", font=('微软雅黑', 10),
+                     fg='#bdc3c7', bg='white').pack(pady=20)
+            return
+
+        platform_names = {'mp': '小程序', 'harmony': '鸿蒙'}
+        for idx, item in enumerate(bindings):
+            row = tk.Frame(self.list_inner, bg='white')
+            row.pack(fill='x', padx=4, pady=2)
+
+            name = item.get('device_name') or '手机'
+            seen = item.get('last_seen') or 0
+            try:
+                seen_text = datetime.datetime.fromtimestamp(seen).strftime('%m-%d %H:%M') if seen else '未连接'
+            except Exception:
+                seen_text = '未知'
+            label = f"{name[:10]}  {seen_text}"
+            tk.Label(row, text=label, font=('微软雅黑', 10),
+                     fg='#2c3e50', bg='white', width=16, anchor='w').pack(side='left', padx=(4, 0))
+
+            tk.Label(row, text=platform_names.get(item.get('platform'), item.get('platform') or '-'),
+                     font=('微软雅黑', 9), fg='#7f8c8d', bg='white', width=8, anchor='w').pack(side='left')
+
+            tk.Button(
+                row, text="删除", font=('微软雅黑', 9),
+                fg='#e74c3c', bg='white', relief='flat', cursor='hand2',
+                command=lambda i=idx: self._delete_binding(i)
+            ).pack(side='right', padx=(0, 4))
+
+    def _delete_binding(self, index):
+        item = bindings[index]
+        name = item.get('device_name') or '该设备'
+        if messagebox.askyesno("确认删除", f"确定解除「{name}」的绑定吗？\n解除后该手机需要重新扫码绑定。"):
+            del bindings[index]
+            save_bindings()
+            self._refresh_list()
+            log(f'[绑定] 已解除绑定: {name}')
 
 
 class QrConnectWindow:
@@ -1753,7 +2220,8 @@ class TPadServerGUI:
             'on_pair_code_update': self.on_pair_code_update,
             'on_sword_move': self.on_sword_move,
             'on_scan_connected': self.on_scan_connected,
-            'on_qr_busy': self.on_qr_busy
+            'on_qr_busy': self.on_qr_busy,
+            'on_bind_ask': self.on_bind_ask
         }
 
         self.ble_peripheral = None
@@ -1763,6 +2231,9 @@ class TPadServerGUI:
         self.qr_entry_enabled = True  # 「显示连接二维码」入口当前是否可用
 
         self.build_ui()
+
+        # 手动保存记录时的电脑端确认：轮询跨线程队列，避免阻塞主界面
+        self.root.after(300, self._poll_bind_asks)
 
         # 加载用户配置（颜色等偏好）
         self._load_config()
@@ -1910,7 +2381,13 @@ class TPadServerGUI:
             font=('微软雅黑', 10, 'bold'), fg='white', bg='#3498db',
             relief='flat', cursor='hand2', command=self.open_qr_window
         )
-        self.qr_btn.pack(fill='x', ipady=3)
+        self.qr_btn.pack(side='left', fill='x', expand=True, ipady=3)
+        self.bindings_btn = tk.Button(
+            qr_row, text="🔗 已绑定设备",
+            font=('微软雅黑', 9), fg='#9b59b6', bg='white',
+            relief='flat', cursor='hand2', command=self.open_bindings_manager
+        )
+        self.bindings_btn.pack(side='right', padx=(8, 0))
 
         # 分割线
         tk.Frame(info_frame, bg='#ecf0f1', height=1).pack(fill='x', padx=20, pady=3)
@@ -2227,18 +2704,8 @@ class TPadServerGUI:
         # 非绑定用户连接时显示"保存当前连接"按钮
         if not is_bound:
             self.save_conn_btn.pack(side='right', padx=(0, 8))
-            # 提示是否绑定当前连接
-            self.root.after(50, lambda: self._prompt_bind_current(code))
         else:
             self.save_conn_btn.pack_forget()
-
-    def _prompt_bind_current(self, code):
-        """提示是否将当前连接绑定为常用用户"""
-        if messagebox.askyesno(
-            "绑定当前连接",
-            f"检测到非绑定设备连接（连接码：{code}），\n是否将其绑定为常用用户？"
-        ):
-            self.open_user_manager(prefill_code=code)
 
     def on_client_disconnect(self, count):
         """客户端断开回调（子线程调用）"""
@@ -2292,6 +2759,10 @@ class TPadServerGUI:
     def open_user_manager(self, prefill_code=''):
         """打开绑定用户管理窗口，prefill_code 为预填的连接码"""
         UserManagerWindow(self.root, self._save_config, prefill_code=prefill_code)
+
+    def open_bindings_manager(self):
+        """打开已绑定设备管理窗口（扫码绑定的手机）"""
+        BindingsWindow(self.root)
 
     def open_qr_window(self):
         """打开扫码连接二维码窗口（已打开则复用）"""
@@ -2382,6 +2853,137 @@ class TPadServerGUI:
         else:
             messagebox.showinfo('提示', '当前无连接信息可保存')
 
+    def on_bind_ask(self):
+        """由 WebSocket 线程调用：仅作为 GUI 可用标记，实际弹窗由队列轮询处理"""
+        return True
+
+    def _poll_bind_asks(self):
+        """在主线程轮询确认请求队列，逐个弹出非模态确认框"""
+        try:
+            while True:
+                req = bind_ask_queue.get_nowait()
+                future = req.get('future')
+                if future is not None and future.done():
+                    # 已超时/已断线，不再弹过期确认框
+                    continue
+                self._show_bind_ask_dialog(req)
+        except queue.Empty:
+            pass
+        except Exception as e:
+            log(f'[绑定确认] 弹窗失败: {e}')
+        try:
+            self.root.after(300, self._poll_bind_asks)
+        except Exception:
+            pass
+
+    def _show_bind_ask_dialog(self, req):
+        """非模态确认框：选「是」后在「绑定用户管理」保存才真正生效"""
+        # 若主窗口最小化到托盘，先恢复，避免确认框跟着隐藏
+        try:
+            if self.root.state() in ('withdrawn', 'iconic'):
+                self.root.deiconify()
+                self.root.lift()
+        except Exception:
+            pass
+
+        device_name = req.get('device_name') or '手机'
+        platform = {'mp': '微信小程序', 'harmony': '鸿蒙'}.get(
+            req.get('platform'), req.get('platform') or '手机')
+        future = req.get('future')
+
+        win = tk.Toplevel(self.root)
+        win.title('保存为免码连接')
+        win.resizable(False, False)
+        win.configure(bg='white')
+        win.transient(self.root)
+        win.attributes('-topmost', True)
+        win.after(1500, lambda: win.attributes('-topmost', False))
+
+        width, height = 420, 230
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2
+        win.geometry(f'{width}x{height}+{x}+{y}')
+
+        tk.Label(win, text="是否保存为免码连接？",
+                 font=('微软雅黑', 11, 'bold'), bg='white', fg='#2c3e50').pack(pady=(22, 6))
+        tk.Label(win, text=f"{device_name} · {platform} · {req.get('client_ip', '')}",
+                 font=('微软雅黑', 9), bg='white', fg='#7f8c8d').pack(pady=(0, 8))
+        tk.Label(win, text='选「是」后需在「绑定用户管理」中点保存才生效；120 秒未操作视为拒绝。',
+                 font=('微软雅黑', 9), bg='white', fg='#95a5a6').pack(pady=(0, 16))
+
+        row = tk.Frame(win, bg='white')
+        row.pack()
+
+        state = {'done': False, 'timer': None}
+
+        def finish(allowed):
+            if state['done']:
+                return
+            state['done'] = True
+            if state['timer']:
+                try:
+                    win.after_cancel(state['timer'])
+                except Exception:
+                    pass
+                state['timer'] = None
+            if future is not None and not future.done():
+                future.set_result(allowed)
+            try:
+                if win.winfo_exists():
+                    win.destroy()
+            except Exception:
+                pass
+            log(f'[绑定确认] {"允许" if allowed else "拒绝"} {device_name}({platform})')
+
+        def accept():
+            """选是：关闭确认框，打开绑定用户管理并预填默认信息，保存后回发确认"""
+            if state['done']:
+                return
+            if state['timer']:
+                try:
+                    win.after_cancel(state['timer'])
+                except Exception:
+                    pass
+                state['timer'] = None
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+            try:
+                manager = UserManagerWindow(
+                    self.root, self._save_config,
+                    prefill_name=device_name,
+                    prefill_code=_gen_unique_pair_code(),
+                    on_saved=lambda name, code: finish(True),
+                )
+            except Exception as e:
+                log(f'[绑定确认] 打开绑定用户管理失败: {e}')
+                finish(False)
+                return
+
+            def on_manager_close():
+                try:
+                    manager.window.destroy()
+                except Exception:
+                    pass
+                finish(False)
+
+            manager.window.protocol('WM_DELETE_WINDOW', on_manager_close)
+            log(f'[绑定确认] 已打开绑定用户管理，等待保存: {device_name}({platform})')
+
+        tk.Button(row, text='否', font=('微软雅黑', 10), fg='#7f8c8d', bg='#ecf0f1',
+                  relief='flat', cursor='hand2', command=lambda: finish(False)
+                  ).pack(side='left', padx=8, ipadx=20, ipady=2)
+        tk.Button(row, text='是', font=('微软雅黑', 10, 'bold'), fg='white', bg='#27ae60',
+                  relief='flat', cursor='hand2', command=accept
+                  ).pack(side='left', padx=8, ipadx=20, ipady=2)
+
+        state['timer'] = win.after(BIND_ASK_TIMEOUT * 1000, lambda: finish(False))
+        win.protocol('WM_DELETE_WINDOW', lambda: finish(False))
+        win.lift()
+
     def on_pair_code_update(self, code):
         """连接码更新回调（子线程调用）"""
         self.root.after(0, lambda: self._update_pair_code(code))
@@ -2465,21 +3067,25 @@ class TPadServerGUI:
         """保存用户偏好到 server_config.json"""
         try:
             global bound_users
-            config = {}
-            if os.path.exists(CONFIG_PATH):
-                with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
-                    config = json.load(f)
-            # 保存宝剑颜色
-            color_name = self.sword_color_var.get()
-            config['sword_color'] = {
-                'name': color_name,              # 如 '红色' 或 '自选...'
-                'rgb': list(self._sword_color_rgb),  # [R, G, B] 数组
-                'custom_rgb': list(self._sword_custom_color) if self._sword_custom_color else None,
-            }
-            # 保存绑定用户
-            config['bound_users'] = bound_users
-            with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
-                json.dump(config, f, ensure_ascii=False, indent=2)
+            with CONFIG_LOCK:
+                config = {}
+                if os.path.exists(CONFIG_PATH):
+                    with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
+                        config = json.load(f)
+                # 保存宝剑颜色
+                color_name = self.sword_color_var.get()
+                config['sword_color'] = {
+                    'name': color_name,              # 如 '红色' 或 '自选...'
+                    'rgb': list(self._sword_color_rgb),  # [R, G, B] 数组
+                    'custom_rgb': list(self._sword_custom_color) if self._sword_custom_color else None,
+                }
+                # 保存绑定用户
+                config['bound_users'] = bound_users
+                # 保留扫码绑定设备与开关（由 WebSocket 线程维护）
+                config['bindings'] = bindings
+                config['allow_scan_bind'] = allow_scan_bind
+                with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
+                    json.dump(config, f, ensure_ascii=False, indent=2)
         except Exception as e:
             log(f'[配置] 保存失败: {e}')
 

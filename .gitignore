@@ -44,3 +44,6 @@ transform_image.jpg
 
 # 下载产物
 downloads/
+
+# 运行时进程记录
+run_pid.txt
