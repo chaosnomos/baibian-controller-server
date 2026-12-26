@@ -7,7 +7,7 @@ TPad Server - 笔记本端控制服务器
     - pynput: 键盘鼠标控制
 """
 
-APP_VERSION = "V1.6.0"
+APP_VERSION = "V1.7.0"
 
 import asyncio
 import websockets
@@ -31,6 +31,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pynput import mouse, keyboard
 from pynput.mouse import Button, Controller as MouseController
 from pynput.keyboard import Key, Controller as KeyboardController
+
+from i18n import t, LANGUAGES, LANG_NAMES, set_language, get_language, system_language
 
 try:
     from ble_client import get_ble_peripheral, LOG_FILE as BLE_LOG_FILE
@@ -1452,12 +1454,12 @@ class SwordCursorOverlay:
         if not os.path.exists(sword_path):
             sword_path = _resource_path('宝剑1.png')
         if not os.path.exists(sword_path):
-            raise FileNotFoundError(f'宝剑图片不存在: 请将 宝剑1.jpg 放入 exe 同级目录')
+            raise FileNotFoundError(t('宝剑图片不存在: 请将 宝剑1.jpg 放入 exe 同级目录'))
 
         try:
             from PIL import Image
         except ImportError:
-            raise ImportError('Pillow 未安装，请 pip install Pillow')
+            raise ImportError(t('Pillow 未安装，请 pip install Pillow'))
 
         # 加载并转 RGBA
         img = Image.open(sword_path).convert('RGBA')
@@ -1685,7 +1687,7 @@ class UserManagerWindow:
         self.save_callback = save_callback
         self.on_saved = on_saved
         self.window = tk.Toplevel(master)
-        self.window.title("绑定用户管理")
+        self.window.title(t("绑定用户管理"))
         self.window.geometry("380x480")
         self.window.resizable(False, False)
         self.window.configure(bg='#f0f0f0')
@@ -1706,17 +1708,17 @@ class UserManagerWindow:
         list_frame = tk.Frame(self.window, bg='#f0f0f0')
         list_frame.pack(fill='both', expand=True, padx=15, pady=(15, 5))
 
-        tk.Label(list_frame, text="已绑定用户", font=('微软雅黑', 11, 'bold'),
+        tk.Label(list_frame, text=t("已绑定用户"), font=('微软雅黑', 11, 'bold'),
                  fg='#2c3e50', bg='#f0f0f0').pack(anchor='w')
 
         # 表头
         header = tk.Frame(list_frame, bg='#ecf0f1')
         header.pack(fill='x', pady=(6, 0))
-        tk.Label(header, text="名称", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+        tk.Label(header, text=t("名称"), font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
                  bg='#ecf0f1', width=14, anchor='w').pack(side='left', padx=(8, 0))
-        tk.Label(header, text="连接码", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+        tk.Label(header, text=t("连接码"), font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
                  bg='#ecf0f1', width=8, anchor='w').pack(side='left')
-        tk.Label(header, text="操作", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+        tk.Label(header, text=t("操作"), font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
                  bg='#ecf0f1', width=6, anchor='center').pack(side='right', padx=(0, 8))
 
         # 可滚动列表
@@ -1741,24 +1743,24 @@ class UserManagerWindow:
         form_frame = tk.Frame(self.window, bg='#f0f0f0')
         form_frame.pack(fill='x', padx=15, pady=(10, 5))
 
-        tk.Label(form_frame, text="用户信息", font=('微软雅黑', 11, 'bold'),
+        tk.Label(form_frame, text=t("用户信息"), font=('微软雅黑', 11, 'bold'),
                  fg='#2c3e50', bg='#f0f0f0').pack(anchor='w')
 
         name_row = tk.Frame(form_frame, bg='#f0f0f0')
         name_row.pack(fill='x', pady=(8, 4))
-        tk.Label(name_row, text="名称：", font=('微软雅黑', 10), fg='#7f8c8d',
+        tk.Label(name_row, text=t("名称："), font=('微软雅黑', 10), fg='#7f8c8d',
                  bg='#f0f0f0', width=7, anchor='w').pack(side='left')
         self.name_entry = tk.Entry(name_row, font=('微软雅黑', 11), width=24)
         self.name_entry.pack(side='left', fill='x', expand=True)
 
         code_row = tk.Frame(form_frame, bg='#f0f0f0')
         code_row.pack(fill='x', pady=4)
-        tk.Label(code_row, text="连接码：", font=('微软雅黑', 10), fg='#7f8c8d',
+        tk.Label(code_row, text=t("连接码："), font=('微软雅黑', 10), fg='#7f8c8d',
                  bg='#f0f0f0', width=7, anchor='w').pack(side='left')
         self.code_entry = tk.Entry(code_row, font=('Consolas', 13, 'bold'), width=8)
         self.code_entry.pack(side='left')
         self.gen_btn = tk.Button(
-            code_row, text="🎲 随机", font=('微软雅黑', 9),
+            code_row, text=t("🎲 随机"), font=('微软雅黑', 9),
             fg='#3498db', bg='white', relief='flat', cursor='hand2',
             command=self._gen_random_code
         )
@@ -1769,14 +1771,14 @@ class UserManagerWindow:
         btn_frame.pack(fill='x', padx=15, pady=(5, 15))
 
         self.new_btn = tk.Button(
-            btn_frame, text="新建", font=('微软雅黑', 10),
+            btn_frame, text=t("新建"), font=('微软雅黑', 10),
             fg='#7f8c8d', bg='white', relief='solid', bd=1, cursor='hand2',
             command=self._clear_form
         )
         self.new_btn.pack(side='left', ipadx=15)
 
         self.save_btn = tk.Button(
-            btn_frame, text="保存", font=('微软雅黑', 10, 'bold'),
+            btn_frame, text=t("保存"), font=('微软雅黑', 10, 'bold'),
             fg='white', bg='#27ae60', relief='flat', cursor='hand2',
             command=self._save
         )
@@ -1814,7 +1816,7 @@ class UserManagerWindow:
             w.destroy()
 
         if not bound_users:
-            tk.Label(self.list_inner, text="暂无绑定用户", font=('微软雅黑', 10),
+            tk.Label(self.list_inner, text=t("暂无绑定用户"), font=('微软雅黑', 10),
                      fg='#bdc3c7', bg='white').pack(pady=20)
             return
 
@@ -1834,7 +1836,7 @@ class UserManagerWindow:
             code_lbl.bind('<Button-1>', lambda e, n=user['name'], c=user['code']: self._fill_form(n, c))
 
             del_btn = tk.Button(
-                row, text="删除", font=('微软雅黑', 9),
+                row, text=t("删除"), font=('微软雅黑', 9),
                 fg='#e74c3c', bg='white', relief='flat', cursor='hand2',
                 command=lambda i=idx: self._delete_user(i)
             )
@@ -1843,7 +1845,7 @@ class UserManagerWindow:
     def _delete_user(self, index):
         """删除指定用户"""
         global bound_users
-        if messagebox.askyesno("确认删除", f"确定删除用户「{bound_users[index]['name']}」吗？"):
+        if messagebox.askyesno(t("确认删除"), t("确定删除用户「{name}」吗？", name=bound_users[index]['name'])):
             del bound_users[index]
             self._refresh_list()
             self.save_callback()
@@ -1855,16 +1857,16 @@ class UserManagerWindow:
         code = self.code_entry.get().strip()
 
         if not name:
-            messagebox.showwarning("提示", "请输入名称", parent=self.window)
+            messagebox.showwarning(t("提示"), t("请输入名称"), parent=self.window)
             return
         if not code or len(code) != 4 or not code.isdigit():
-            messagebox.showwarning("提示", "连接码需为4位数字", parent=self.window)
+            messagebox.showwarning(t("提示"), t("连接码需为4位数字"), parent=self.window)
             return
 
         # 检查连接码是否与其他用户重复
         for u in bound_users:
             if u['code'] == code and u['name'] != name:
-                messagebox.showwarning("提示", f"连接码 {code} 已被用户「{u['name']}」使用，请更换",
+                messagebox.showwarning(t("提示"), t("连接码 {code} 已被用户「{user}」使用，请更换", code=code, user=u['name']),
                                        parent=self.window)
                 return
 
@@ -1878,7 +1880,7 @@ class UserManagerWindow:
         is_overwrite = existing_idx is not None
         if is_overwrite:
             # 选「否」留在当前窗口，不改动已有记录
-            if not messagebox.askyesno("确认覆盖", f"用户「{name}」已存在，是否覆盖其连接码？",
+            if not messagebox.askyesno(t("确认覆盖"), t("用户「{name}」已存在，是否覆盖其连接码？", name=name),
                                        parent=self.window):
                 return
             bound_users[existing_idx]['code'] = code
@@ -1896,7 +1898,7 @@ class UserManagerWindow:
 
         # 新建记录：确认提示后关闭；覆盖：直接关闭
         if not is_overwrite and self.on_saved is None:
-            messagebox.showinfo("保存成功", f"用户「{name}」已保存。", parent=self.window)
+            messagebox.showinfo(t("保存成功"), t("用户「{name}」已保存。", name=name), parent=self.window)
 
         try:
             self.window.destroy()
@@ -1909,7 +1911,7 @@ class BindingsWindow:
 
     def __init__(self, master):
         self.window = tk.Toplevel(master)
-        self.window.title("已绑定设备")
+        self.window.title(t("已绑定设备"))
         self.window.geometry("420x460")
         self.window.resizable(False, False)
         self.window.configure(bg='#f0f0f0')
@@ -1923,18 +1925,18 @@ class BindingsWindow:
         list_frame = tk.Frame(self.window, bg='#f0f0f0')
         list_frame.pack(fill='both', expand=True, padx=15, pady=(15, 5))
 
-        tk.Label(list_frame, text="已绑定设备（扫码绑定）", font=('微软雅黑', 11, 'bold'),
+        tk.Label(list_frame, text=t("已绑定设备（扫码绑定）"), font=('微软雅黑', 11, 'bold'),
                  fg='#2c3e50', bg='#f0f0f0').pack(anchor='w')
-        tk.Label(list_frame, text="删除后该手机需要重新扫码绑定，无法再用绑定免码连接",
+        tk.Label(list_frame, text=t("删除后该手机需要重新扫码绑定，无法再用绑定免码连接"),
                  font=('微软雅黑', 9), fg='#95a5a6', bg='#f0f0f0').pack(anchor='w', pady=(2, 4))
 
         header = tk.Frame(list_frame, bg='#ecf0f1')
         header.pack(fill='x', pady=(4, 0))
-        tk.Label(header, text="设备", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+        tk.Label(header, text=t("设备"), font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
                  bg='#ecf0f1', width=16, anchor='w').pack(side='left', padx=(8, 0))
-        tk.Label(header, text="平台", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+        tk.Label(header, text=t("平台"), font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
                  bg='#ecf0f1', width=8, anchor='w').pack(side='left')
-        tk.Label(header, text="操作", font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
+        tk.Label(header, text=t("操作"), font=('微软雅黑', 9, 'bold'), fg='#7f8c8d',
                  bg='#ecf0f1', width=6, anchor='center').pack(side='right', padx=(0, 8))
 
         list_container = tk.Frame(list_frame, bg='white')
@@ -1957,14 +1959,14 @@ class BindingsWindow:
 
         self.allow_var = tk.BooleanVar(value=allow_scan_bind)
         tk.Checkbutton(
-            bottom, text="允许扫码绑定新设备", variable=self.allow_var,
+            bottom, text=t("允许扫码绑定新设备"), variable=self.allow_var,
             font=('微软雅黑', 10), fg='#2c3e50', bg='#f0f0f0',
             activebackground='#f0f0f0', selectcolor='white',
             command=self._toggle_allow
         ).pack(side='left')
 
         tk.Button(
-            bottom, text="关闭", font=('微软雅黑', 10),
+            bottom, text=t("关闭"), font=('微软雅黑', 10),
             fg='#7f8c8d', bg='#ecf0f1', relief='flat', cursor='hand2',
             command=self.window.destroy
         ).pack(side='right', ipadx=12, padx=(8, 0))
@@ -1973,28 +1975,28 @@ class BindingsWindow:
         global allow_scan_bind
         allow_scan_bind = bool(self.allow_var.get())
         save_bindings()
-        log(f'[绑定] 扫码绑定已{"开启" if allow_scan_bind else "关闭"}')
+        log(f'[绑定] 扫码绑定已{t("开启") if allow_scan_bind else t("关闭")}')
 
     def _refresh_list(self):
         for widget in self.list_inner.winfo_children():
             widget.destroy()
 
         if not bindings:
-            tk.Label(self.list_inner, text="暂无已绑定设备", font=('微软雅黑', 10),
+            tk.Label(self.list_inner, text=t("暂无已绑定设备"), font=('微软雅黑', 10),
                      fg='#bdc3c7', bg='white').pack(pady=20)
             return
 
-        platform_names = {'mp': '小程序', 'harmony': '鸿蒙'}
+        platform_names = {'mp': t('小程序'), 'harmony': t('鸿蒙')}
         for idx, item in enumerate(bindings):
             row = tk.Frame(self.list_inner, bg='white')
             row.pack(fill='x', padx=4, pady=2)
 
-            name = item.get('device_name') or '手机'
+            name = item.get('device_name') or t('手机')
             seen = item.get('last_seen') or 0
             try:
-                seen_text = datetime.datetime.fromtimestamp(seen).strftime('%m-%d %H:%M') if seen else '未连接'
+                seen_text = datetime.datetime.fromtimestamp(seen).strftime('%m-%d %H:%M') if seen else t('未连接')
             except Exception:
-                seen_text = '未知'
+                seen_text = t('未知')
             label = f"{name[:10]}  {seen_text}"
             tk.Label(row, text=label, font=('微软雅黑', 10),
                      fg='#2c3e50', bg='white', width=16, anchor='w').pack(side='left', padx=(4, 0))
@@ -2003,15 +2005,15 @@ class BindingsWindow:
                      font=('微软雅黑', 9), fg='#7f8c8d', bg='white', width=8, anchor='w').pack(side='left')
 
             tk.Button(
-                row, text="删除", font=('微软雅黑', 9),
+                row, text=t("删除"), font=('微软雅黑', 9),
                 fg='#e74c3c', bg='white', relief='flat', cursor='hand2',
                 command=lambda i=idx: self._delete_binding(i)
             ).pack(side='right', padx=(0, 4))
 
     def _delete_binding(self, index):
         item = bindings[index]
-        name = item.get('device_name') or '该设备'
-        if messagebox.askyesno("确认删除", f"确定解除「{name}」的绑定吗？\n解除后该手机需要重新扫码绑定。"):
+        name = item.get('device_name') or t('该设备')
+        if messagebox.askyesno(t("确认删除"), t("确定解除「{name}」的绑定吗？\n解除后该手机需要重新扫码绑定。", name=name)):
             del bindings[index]
             save_bindings()
             self._refresh_list()
@@ -2023,7 +2025,7 @@ class QrConnectWindow:
 
     def __init__(self, master):
         self.window = tk.Toplevel(master)
-        self.window.title("扫码连接")
+        self.window.title(t("扫码连接"))
         self.window.geometry("380x560")
         self.window.resizable(False, False)
         self.window.configure(bg='white')
@@ -2039,9 +2041,9 @@ class QrConnectWindow:
         self._refresh_qr()
 
     def _build_ui(self):
-        tk.Label(self.window, text="📱 扫码连接", font=('微软雅黑', 16, 'bold'),
+        tk.Label(self.window, text=t("📱 扫码连接"), font=('微软雅黑', 16, 'bold'),
                  fg='#2c3e50', bg='white').pack(pady=(14, 2))
-        tk.Label(self.window, text="手机与电脑连接同一 WiFi，打开小程序或鸿蒙应用「扫一扫」",
+        tk.Label(self.window, text=t("手机与电脑连接同一 WiFi，打开小程序或鸿蒙应用「扫一扫」"),
                  font=('微软雅黑', 9), fg='#7f8c8d', bg='white', wraplength=330).pack(pady=(0, 6))
 
         self.qr_label = tk.Label(self.window, bg='white')
@@ -2049,7 +2051,7 @@ class QrConnectWindow:
 
         addr_row = tk.Frame(self.window, bg='white')
         addr_row.pack(fill='x', padx=30, pady=(8, 0))
-        tk.Label(addr_row, text="连接地址", font=('微软雅黑', 10), fg='#95a5a6', bg='white').pack(side='left')
+        tk.Label(addr_row, text=t("连接地址"), font=('微软雅黑', 10), fg='#95a5a6', bg='white').pack(side='left')
         self.addr_var = tk.StringVar()
         self.addr_cb = ttk.Combobox(addr_row, textvariable=self.addr_var, state='readonly',
                                     width=18, font=('Consolas', 10))
@@ -2066,14 +2068,14 @@ class QrConnectWindow:
 
         btn_row = tk.Frame(self.window, bg='white')
         btn_row.pack(pady=12)
-        tk.Button(btn_row, text="🔄 刷新二维码", font=('微软雅黑', 10), fg='white', bg='#3498db',
+        tk.Button(btn_row, text=t("🔄 刷新二维码"), font=('微软雅黑', 10), fg='white', bg='#3498db',
                   relief='flat', cursor='hand2', command=self._refresh_qr
                   ).pack(side='left', padx=6, ipadx=8)
-        tk.Button(btn_row, text="关闭", font=('微软雅黑', 10), fg='#7f8c8d', bg='#ecf0f1',
+        tk.Button(btn_row, text=t("关闭"), font=('微软雅黑', 10), fg='#7f8c8d', bg='#ecf0f1',
                   relief='flat', cursor='hand2', command=self.close
                   ).pack(side='left', padx=6, ipadx=12)
 
-        tk.Label(self.window, text="有效期 3 分钟，仅可使用一次；断线会自动重连",
+        tk.Label(self.window, text=t("有效期 3 分钟，仅可使用一次；断线会自动重连"),
                  font=('微软雅黑', 9), fg='#bdc3c7', bg='white'
                  ).pack(side='bottom', pady=(0, 12))
 
@@ -2092,7 +2094,7 @@ class QrConnectWindow:
 
         if not server_running:
             self.photo = None
-            self.qr_label.config(image='', text="服务未启动\n请先在主窗口启动 WiFi 服务",
+            self.qr_label.config(image='', text=t("服务未启动\n请先在主窗口启动 WiFi 服务"),
                                  font=('微软雅黑', 11), fg='#e74c3c', compound='top')
             self.countdown_label.config(text='')
             self.fallback_label.config(text='')
@@ -2101,7 +2103,7 @@ class QrConnectWindow:
 
         if not QRCODE_AVAILABLE:
             self.photo = None
-            self.qr_label.config(image='', text="缺少 qrcode 库\n请执行 pip install qrcode",
+            self.qr_label.config(image='', text=t("缺少 qrcode 库\n请执行 pip install qrcode"),
                                  font=('微软雅黑', 11), fg='#e74c3c', compound='top')
             self.countdown_label.config(text='')
             self.fallback_label.config(text='')
@@ -2111,10 +2113,10 @@ class QrConnectWindow:
         if connected_clients > 0:
             self.photo = None
             self.expire_ts = 0
-            self.qr_label.config(image='', text="已有设备连接\n请先在主窗口断开当前设备",
+            self.qr_label.config(image='', text=t("已有设备连接\n请先在主窗口断开当前设备"),
                                  font=('微软雅黑', 11), fg='#e74c3c', compound='top')
             self.fallback_label.config(text='')
-            self.show_busy('已有设备连接，无法生成二维码')
+            self.show_busy(t('已有设备连接，无法生成二维码'))
             return
 
         token, expire_ts = new_ticket()
@@ -2134,11 +2136,11 @@ class QrConnectWindow:
         except Exception as e:
             log(f'[二维码] 生成失败: {e}')
             self.photo = None
-            self.qr_label.config(image='', text=f"二维码生成失败\n{e}",
+            self.qr_label.config(image='', text=t("二维码生成失败\n{err}", err=e),
                                  font=('微软雅黑', 10), fg='#e74c3c', compound='top')
 
         # 纯文本备用信息：扫码失败时可直接手动输入
-        self.fallback_label.config(text=f"{ip}:8765    连接码 {pair_code}")
+        self.fallback_label.config(text=t("{ip}:8765    连接码 {code}", ip=ip, code=pair_code))
         self._tick()
 
     def _tick(self):
@@ -2157,8 +2159,9 @@ class QrConnectWindow:
             # 短暂保留"已有设备连接"等提示，避免被倒计时立刻覆盖
             self._schedule(1000)
             return
-        self.countdown_label.config(text=f"二维码剩余有效时间 {remain // 60:02d}:{remain % 60:02d}",
-                                    fg='#e67e22')
+        self.countdown_label.config(
+            text=t("二维码剩余有效时间 {mm}:{ss}", mm="%02d" % (remain // 60), ss="%02d" % (remain % 60)),
+            fg='#e67e22')
         self._schedule(1000)
 
     def show_busy(self, message):
@@ -2194,8 +2197,10 @@ class TPadServerGUI:
     """TPad Server GUI界面"""
 
     def __init__(self):
+        # 先确定界面语言（配置文件优先，其次系统语言），再创建窗口
+        init_language()
         self.root = tk.Tk()
-        self.root.title("百变控制器 服务端")
+        self.root.title(t("百变控制器 服务端"))
         self.root.geometry("500x780")
         self.root.resizable(False, False)
         self.root.configure(bg='#f0f0f0')
@@ -2270,13 +2275,13 @@ class TPadServerGUI:
         title_left.pack(side='left', padx=(20, 0), pady=(12, 0))
 
         tk.Label(
-            title_left, text="百变控制器",
+            title_left, text=t("百变控制器"),
             font=('微软雅黑', 22, 'bold'),
             fg='white', bg='#2c3e50'
         ).pack()
 
         tk.Label(
-            title_left, text="手机远程控制服务端",
+            title_left, text=t("手机远程控制服务端"),
             font=('微软雅黑', 10),
             fg='#95a5a6', bg='#2c3e50'
         ).pack()
@@ -2285,6 +2290,16 @@ class TPadServerGUI:
             title_frame, text=APP_VERSION,
             font=('微软雅黑', 10), fg='#95a5a6', bg='#2c3e50'
         ).pack(side='right', padx=(0, 20), pady=(12, 0))
+
+        # 语言切换（选择后立即生效并记住）
+        self.lang_var = tk.StringVar(value=LANG_NAMES.get(get_language(), '中文'))
+        self.lang_cb = ttk.Combobox(
+            title_frame, textvariable=self.lang_var,
+            values=[name for _code, name in LANGUAGES],
+            state='readonly', width=11, font=('微软雅黑', 9)
+        )
+        self.lang_cb.pack(side='right', padx=(0, 8), pady=(12, 0))
+        self.lang_cb.bind('<<ComboboxSelected>>', self._on_language_change)
 
         # 状态指示灯
         self.status_frame = tk.Frame(self.root, bg='#f0f0f0')
@@ -2295,7 +2310,7 @@ class TPadServerGUI:
         self.status_dot.create_oval(2, 2, 14, 14, fill='#e74c3c', outline='', tags='dot')
 
         self.status_label = tk.Label(
-            self.status_frame, text="  服务未启动",
+            self.status_frame, text=t("  服务未启动"),
             font=('微软雅黑', 13), fg='#7f8c8d', bg='#f0f0f0'
         )
         self.status_label.pack(side='left')
@@ -2303,7 +2318,7 @@ class TPadServerGUI:
         # 开机自启动勾选框
         self.auto_start_var = tk.BooleanVar(value=self._check_auto_start())
         self.auto_start_cb = tk.Checkbutton(
-            self.status_frame, text="开机自启", variable=self.auto_start_var,
+            self.status_frame, text=t("开机自启"), variable=self.auto_start_var,
             font=('微软雅黑', 10), fg='#7f8c8d', bg='#f0f0f0',
             activebackground='#f0f0f0', activeforeground='#7f8c8d',
             selectcolor='white', command=self._toggle_auto_start
@@ -2312,7 +2327,7 @@ class TPadServerGUI:
 
         # 最小化到托盘按钮
         self.tray_btn = tk.Button(
-            self.status_frame, text="🔽 后台运行",
+            self.status_frame, text=t("🔽 后台运行"),
             font=('微软雅黑', 9), fg='#3498db', bg='#f0f0f0',
             relief='flat', cursor='hand2', command=self.minimize_to_tray
         )
@@ -2325,28 +2340,28 @@ class TPadServerGUI:
         # 当前网络
         wifi_row = tk.Frame(info_frame, bg='white')
         wifi_row.pack(fill='x', padx=20, pady=(10, 5))
-        tk.Label(wifi_row, text="当前网络", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.wifi_label = tk.Label(wifi_row, text="获取中...", font=('Consolas', 13, 'bold'), fg='#2c3e50', bg='white')
+        tk.Label(wifi_row, text=t("当前网络"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        self.wifi_label = tk.Label(wifi_row, text=t("获取中..."), font=('Consolas', 13, 'bold'), fg='#2c3e50', bg='white')
         self.wifi_label.pack(side='right')
 
         # IP地址
         ip_row = tk.Frame(info_frame, bg='white')
         ip_row.pack(fill='x', padx=20, pady=5)
-        tk.Label(ip_row, text="IP 地址", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.ip_label = tk.Label(ip_row, text="获取中...", font=('Consolas', 15, 'bold'), fg='#2c3e50', bg='white')
+        tk.Label(ip_row, text=t("IP 地址"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        self.ip_label = tk.Label(ip_row, text=t("获取中..."), font=('Consolas', 15, 'bold'), fg='#2c3e50', bg='white')
         self.ip_label.pack(side='right')
 
         # 端口
         port_row = tk.Frame(info_frame, bg='white')
         port_row.pack(fill='x', padx=20, pady=5)
-        tk.Label(port_row, text="端口", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        tk.Label(port_row, text=t("端口"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
         self.port_label = tk.Label(port_row, text="8765", font=('Consolas', 15, 'bold'), fg='#2c3e50', bg='white')
         self.port_label.pack(side='right')
 
         # 连接码
         pair_row = tk.Frame(info_frame, bg='white')
         pair_row.pack(fill='x', padx=20, pady=5)
-        tk.Label(pair_row, text="连接码", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        tk.Label(pair_row, text=t("连接码"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
         self.pair_code_label = tk.Label(pair_row, text="----", font=('Consolas', 24, 'bold'), fg='#e74c3c', bg='white')
         self.pair_code_label.pack(side='right')
         
@@ -2355,19 +2370,19 @@ class TPadServerGUI:
         refresh_row.pack(fill='x', padx=20, pady=(0, 5))
         tk.Label(refresh_row, text="", font=('微软雅黑', 10), bg='white', width=8).pack(side='left')
         self.manage_users_btn = tk.Button(
-            refresh_row, text="👥 管理用户",
+            refresh_row, text=t("👥 管理用户"),
             font=('微软雅黑', 9), fg='#9b59b6', bg='white',
             relief='flat', cursor='hand2', command=self.open_user_manager
         )
         self.manage_users_btn.pack(side='right', padx=(0, 8))
         self.save_conn_btn = tk.Button(
-            refresh_row, text="💾 保存当前连接",
+            refresh_row, text=t("💾 保存当前连接"),
             font=('微软雅黑', 9), fg='#27ae60', bg='white',
             relief='flat', cursor='hand2', command=self.save_current_connection
         )
         # 初始隐藏，仅在非绑定用户连接时显示
         self.refresh_btn = tk.Button(
-            refresh_row, text="🔄 刷新连接码",
+            refresh_row, text=t("🔄 刷新连接码"),
             font=('微软雅黑', 9), fg='#3498db', bg='white',
             relief='flat', cursor='hand2', command=self.refresh_pair_code
         )
@@ -2377,13 +2392,13 @@ class TPadServerGUI:
         qr_row = tk.Frame(info_frame, bg='white')
         qr_row.pack(fill='x', padx=20, pady=(2, 8))
         self.qr_btn = tk.Button(
-            qr_row, text="📱 显示连接二维码（扫码连接）",
+            qr_row, text=t("📱 显示连接二维码（扫码连接）"),
             font=('微软雅黑', 10, 'bold'), fg='white', bg='#3498db',
             relief='flat', cursor='hand2', command=self.open_qr_window
         )
         self.qr_btn.pack(side='left', fill='x', expand=True, ipady=3)
         self.bindings_btn = tk.Button(
-            qr_row, text="🔗 已绑定设备",
+            qr_row, text=t("🔗 已绑定设备"),
             font=('微软雅黑', 9), fg='#9b59b6', bg='white',
             relief='flat', cursor='hand2', command=self.open_bindings_manager
         )
@@ -2395,8 +2410,8 @@ class TPadServerGUI:
         # 连接状态
         conn_row = tk.Frame(info_frame, bg='white')
         conn_row.pack(fill='x', padx=20, pady=(3, 5))
-        tk.Label(conn_row, text="已连接", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.conn_label = tk.Label(conn_row, text="0 台设备", font=('微软雅黑', 13, 'bold'), fg='#bdc3c7', bg='white')
+        tk.Label(conn_row, text=t("已连接"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        self.conn_label = tk.Label(conn_row, text=t("0 台设备"), font=('微软雅黑', 13, 'bold'), fg='#bdc3c7', bg='white')
         self.conn_label.pack(side='right')
 
         # 分割线
@@ -2405,11 +2420,11 @@ class TPadServerGUI:
         # 超时设置
         timeout_row = tk.Frame(info_frame, bg='white')
         timeout_row.pack(fill='x', padx=20, pady=(3, 5))
-        tk.Label(timeout_row, text="超时时间", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.timeout_var = tk.StringVar(value=str(IDLE_TIMEOUT_MINUTES) + '分钟')
+        tk.Label(timeout_row, text=t("超时时间"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        self.timeout_var = tk.StringVar(value=str(IDLE_TIMEOUT_MINUTES) + t('分钟'))
         self.timeout_combobox = ttk.Combobox(
             timeout_row, textvariable=self.timeout_var,
-            values=[str(m) + '分钟' for m in IDLE_TIMEOUT_OPTIONS],
+            values=[str(m) + t('分钟') for m in IDLE_TIMEOUT_OPTIONS],
             state='readonly', width=12, font=('微软雅黑', 11)
         )
         self.timeout_combobox.pack(side='right')
@@ -2421,8 +2436,8 @@ class TPadServerGUI:
         # 变身图片状态
         image_row = tk.Frame(info_frame, bg='white')
         image_row.pack(fill='x', padx=20, pady=(3, 5))
-        tk.Label(image_row, text="变身图片", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.image_status_label = tk.Label(image_row, text="等待上传", font=('微软雅黑', 12), fg='#bdc3c7', bg='white')
+        tk.Label(image_row, text=t("变身图片"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        self.image_status_label = tk.Label(image_row, text=t("等待上传"), font=('微软雅黑', 12), fg='#bdc3c7', bg='white')
         self.image_status_label.pack(side='right')
 
         # 分割线
@@ -2431,7 +2446,7 @@ class TPadServerGUI:
         # 双鼠标（宝剑光标）
         sword_row = tk.Frame(info_frame, bg='white')
         sword_row.pack(fill='x', padx=20, pady=(3, 5))
-        tk.Label(sword_row, text="双鼠标", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        tk.Label(sword_row, text=t("双鼠标"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
 
         # 宝剑颜色下拉框 + 自选按钮
         SWORD_COLORS = [
@@ -2444,13 +2459,14 @@ class TPadServerGUI:
             ('紫色', (155, 89, 182)),
         ]
         self._sword_color_map = dict(SWORD_COLORS)  # {'黑色': (0,0,0), ...}
+        self._sword_color_key = '红色'  # 当前颜色内部键（与界面语言无关）
         self._sword_custom_color = None  # 自选颜色缓存
         # 默认红色，启动时会从配置文件覆盖
-        self.sword_color_var = tk.StringVar(value='红色')
+        self.sword_color_var = tk.StringVar(value=t('红色'))
         self._sword_color_rgb = (231, 76, 60)  # 当前实际使用的颜色 RGB（默认红色）
         self.sword_color_cb = ttk.Combobox(
             sword_row, textvariable=self.sword_color_var,
-            values=[c[0] for c in SWORD_COLORS] + ['自选...'],
+            values=[t(k) for k, _ in SWORD_COLORS] + [t('自选...')],
             width=7, state='readonly',
             font=('微软雅黑', 9),
         )
@@ -2468,7 +2484,7 @@ class TPadServerGUI:
 
         self.double_mouse_var = tk.BooleanVar(value=False)
         self.double_mouse_cb = tk.Checkbutton(
-            sword_row, text="启用宝剑光标", variable=self.double_mouse_var,
+            sword_row, text=t("启用宝剑光标"), variable=self.double_mouse_var,
             font=('微软雅黑', 11), fg='#3498db', bg='white',
             activebackground='white', activeforeground='#3498db',
             selectcolor='white', command=self.toggle_double_mouse,
@@ -2483,10 +2499,10 @@ class TPadServerGUI:
         wifi_row = tk.Frame(info_frame, bg='white')
         wifi_row.pack(fill='x', padx=20, pady=(3, 5))
         tk.Label(wifi_row, text="📶 WiFi", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.wifi_status_label = tk.Label(wifi_row, text="未启动", font=('微软雅黑', 12), fg='#bdc3c7', bg='white')
+        self.wifi_status_label = tk.Label(wifi_row, text=t("未启动"), font=('微软雅黑', 12), fg='#bdc3c7', bg='white')
         self.wifi_status_label.pack(side='left')
         self.wifi_toggle_btn = tk.Button(
-            wifi_row, text="启动服务",
+            wifi_row, text=t("启动服务"),
             font=('微软雅黑', 9), fg='#27ae60', bg='white',
             relief='flat', cursor='hand2', command=self.toggle_wifi_server
         )
@@ -2495,11 +2511,11 @@ class TPadServerGUI:
         # 蓝牙服务
         ble_row = tk.Frame(info_frame, bg='white')
         ble_row.pack(fill='x', padx=20, pady=(3, 10))
-        tk.Label(ble_row, text="蓝牙", font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
-        self.ble_status_label = tk.Label(ble_row, text="未开启", font=('微软雅黑', 12), fg='#bdc3c7', bg='white')
+        tk.Label(ble_row, text=t("蓝牙"), font=('微软雅黑', 10), fg='#95a5a6', bg='white', width=8, anchor='w').pack(side='left')
+        self.ble_status_label = tk.Label(ble_row, text=t("未开启"), font=('微软雅黑', 12), fg='#bdc3c7', bg='white')
         self.ble_status_label.pack(side='left')
         self.ble_advertise_btn = tk.Button(
-            ble_row, text="开启广播",
+            ble_row, text=t("开启广播"),
             font=('微软雅黑', 9), fg='#3498db', bg='white',
             relief='flat', cursor='hand2', command=self.toggle_ble_advertise
         )
@@ -2510,7 +2526,7 @@ class TPadServerGUI:
         tip_outer.pack(fill='both', expand=True, padx=30, pady=6)
 
         tk.Label(
-            tip_outer, text="使用说明",
+            tip_outer, text=t("使用说明"),
             font=('微软雅黑', 11, 'bold'), fg='#2c3e50', bg='#f0f0f0'
         ).pack(anchor='w', pady=(0, 5))
 
@@ -2536,15 +2552,15 @@ class TPadServerGUI:
         tip_canvas.bind('<Leave>', lambda e: tip_canvas.unbind_all('<MouseWheel>'))
 
         tips = [
-            "1. WiFi模式：手机和电脑连同一个 WiFi（电脑用网线时，接同一台路由器也可以）",
-            "2. 点击 📶WiFi 右侧的\"启动服务\"按钮开启服务",
-            "3. 在小程序中输入上方IP地址和连接码连接",
-            "4. 蓝牙模式：点击蓝牙右侧的\"开启广播\"按钮",
-            "5. 在小程序蓝牙页面搜索并连接您的电脑",
-            "6. 如控制无效，请以管理员身份运行",
-            "7. 设备连接超时无通信将自动断开（可设置）",
-            "8. 双鼠标模式：勾选后手机控制宝剑光标，物理鼠标正常使用",
-            "9. 双鼠标点击时系统鼠标会暂时瞬移到宝剑位置执行点击",
+            t("1. WiFi模式：手机和电脑连同一个 WiFi（电脑用网线时，接同一台路由器也可以）"),
+            t("2. 点击 📶WiFi 右侧的\"启动服务\"按钮开启服务"),
+            t("3. 在小程序中输入上方IP地址和连接码连接"),
+            t("4. 蓝牙模式：点击蓝牙右侧的\"开启广播\"按钮"),
+            t("5. 在小程序蓝牙页面搜索并连接您的电脑"),
+            t("6. 如控制无效，请以管理员身份运行"),
+            t("7. 设备连接超时无通信将自动断开（可设置）"),
+            t("8. 双鼠标模式：勾选后手机控制宝剑光标，物理鼠标正常使用"),
+            t("9. 双鼠标点击时系统鼠标会暂时瞬移到宝剑位置执行点击"),
         ]
         for tip in tips:
             tk.Label(
@@ -2561,7 +2577,7 @@ class TPadServerGUI:
     def _refresh_network_label(self):
         """后台读取当前网络名称并更新界面（查询较慢，避免阻塞主线程）"""
         def worker():
-            name = get_network_name() or "未联网"
+            name = get_network_name() or t("未联网")
             if len(name) > 24:
                 name = name[:23] + '…'
             self.root.after(0, lambda: self.wifi_label.config(text=name))
@@ -2602,7 +2618,7 @@ class TPadServerGUI:
                 except FileNotFoundError:
                     pass
         except Exception as e:
-            messagebox.showerror("错误", f"设置开机自启动失败:\n{e}")
+            messagebox.showerror(t("错误"), t("设置开机自启动失败:\n{err}", err=e))
             self.auto_start_var.set(not self.auto_start_var.get())
 
     def toggle_wifi_server(self):
@@ -2640,12 +2656,12 @@ class TPadServerGUI:
 
         # 更新UI
         self.status_dot.itemconfig('dot', fill='#27ae60')
-        self.status_label.config(text="  服务运行中", fg='#27ae60')
-        self.conn_label.config(text="0 台设备", fg='#bdc3c7')
+        self.status_label.config(text=t("  服务运行中"), fg='#27ae60')
+        self.conn_label.config(text=t("0 台设备"), fg='#bdc3c7')
         self.pair_code_label.config(text=pair_code, fg='#e74c3c')
         self.refresh_btn.config(state='normal')
-        self.wifi_status_label.config(text="运行中", fg='#27ae60')
-        self.wifi_toggle_btn.config(text="停止服务", fg='#e74c3c')
+        self.wifi_status_label.config(text=t("运行中"), fg='#27ae60')
+        self.wifi_toggle_btn.config(text=t("停止服务"), fg='#e74c3c')
         # 服务重新启动时没有已连接设备，恢复扫码入口
         self.qr_entry_enabled = True
         self._set_qr_entry_enabled(True)
@@ -2680,12 +2696,12 @@ class TPadServerGUI:
 
         # 更新UI
         self.status_dot.itemconfig('dot', fill='#e74c3c')
-        self.status_label.config(text="  服务已停止", fg='#e74c3c')
-        self.conn_label.config(text="0 台设备", fg='#bdc3c7')
+        self.status_label.config(text=t("  服务已停止"), fg='#e74c3c')
+        self.conn_label.config(text=t("0 台设备"), fg='#bdc3c7')
         self.pair_code_label.config(text="----")
         self.refresh_btn.config(state='disabled')
-        self.wifi_status_label.config(text="未启动", fg='#bdc3c7')
-        self.wifi_toggle_btn.config(text="启动服务", fg='#27ae60')
+        self.wifi_status_label.config(text=t("未启动"), fg='#bdc3c7')
+        self.wifi_toggle_btn.config(text=t("启动服务"), fg='#27ae60')
         # 服务已停止：没有连接中的设备，恢复扫码入口
         self._set_qr_entry_enabled(True)
 
@@ -2695,7 +2711,7 @@ class TPadServerGUI:
 
     def _update_client_connect(self, client_ip, count, is_bound, code):
         """更新客户端连接UI"""
-        self.conn_label.config(text=f"{count} 台设备", fg='#27ae60')
+        self.conn_label.config(text=t("{count} 台设备", count=count), fg='#27ae60')
         self.pair_code_label.config(text="••••", fg='#bdc3c7')
         self.refresh_btn.config(state='disabled')
         # 1 对 1 策略：已有设备连接时禁用「显示连接二维码」入口，并关闭已打开的二维码窗口
@@ -2715,9 +2731,9 @@ class TPadServerGUI:
         """更新客户端断开UI"""
         self.save_conn_btn.pack_forget()
         if count > 0:
-            self.conn_label.config(text=f"{count} 台设备", fg='#27ae60')
+            self.conn_label.config(text=t("{count} 台设备", count=count), fg='#27ae60')
         else:
-            self.conn_label.config(text="0 台设备", fg='#bdc3c7')
+            self.conn_label.config(text=t("0 台设备"), fg='#bdc3c7')
             self.pair_code_label.config(text=pair_code, fg='#e74c3c')
             self.refresh_btn.config(state='normal')
             # 设备全部断开：恢复「显示连接二维码」入口
@@ -2732,11 +2748,11 @@ class TPadServerGUI:
         global server_running
         server_running = False
         self.status_dot.itemconfig('dot', fill='#e74c3c')
-        self.status_label.config(text="  服务已停止", fg='#e74c3c')
-        self.conn_label.config(text="0 台设备", fg='#bdc3c7')
-        self.client_list_label.config(text="无", fg='#bdc3c7')
-        self.wifi_status_label.config(text="未启动", fg='#bdc3c7')
-        self.wifi_toggle_btn.config(text="启动服务", fg='#27ae60')
+        self.status_label.config(text=t("  服务已停止"), fg='#e74c3c')
+        self.conn_label.config(text=t("0 台设备"), fg='#bdc3c7')
+        self.client_list_label.config(text=t("无"), fg='#bdc3c7')
+        self.wifi_status_label.config(text=t("未启动"), fg='#bdc3c7')
+        self.wifi_toggle_btn.config(text=t("启动服务"), fg='#27ae60')
         # 服务已停止，没有连接中的设备，恢复扫码入口
         self._set_qr_entry_enabled(True)
 
@@ -2744,7 +2760,7 @@ class TPadServerGUI:
         """超时时间变更处理"""
         global IDLE_TIMEOUT_MINUTES
         selected = self.timeout_var.get()
-        IDLE_TIMEOUT_MINUTES = int(selected.replace('分钟', ''))
+        IDLE_TIMEOUT_MINUTES = int(selected.replace(t('分钟'), ''))
         print(f'[设置] 超时时间已改为 {IDLE_TIMEOUT_MINUTES} 分钟')
 
     def on_show_transform_image(self):
@@ -2769,7 +2785,7 @@ class TPadServerGUI:
         # 1 对 1 策略：已连接时不生成二维码，避免"能扫但必然失败"
         if connected_clients > 0:
             self._close_qr_window()
-            messagebox.showinfo('提示', '已有设备连接。\n请先在主窗口断开当前设备，再显示连接二维码。')
+            messagebox.showinfo(t('提示'), t('已有设备连接。\n请先在主窗口断开当前设备，再显示连接二维码。'))
             print('[扫码] 拒绝打开二维码窗口：已有设备连接')
             return
         if self.qr_window and self.qr_window.window.winfo_exists():
@@ -2786,11 +2802,11 @@ class TPadServerGUI:
             if enabled:
                 self.qr_btn.config(state='normal', bg='#3498db', fg='white',
                                    disabledforeground='#95a5a6', cursor='hand2',
-                                   text="📱 显示连接二维码（扫码连接）")
+                                   text=t("📱 显示连接二维码（扫码连接）"))
             else:
                 self.qr_btn.config(state='disabled', bg='#d5dbdb', fg='white',
                                    disabledforeground='#7f8c8d', cursor='arrow',
-                                   text="📱 显示连接二维码（设备已连接）")
+                                   text=t("📱 显示连接二维码（设备已连接）"))
         except Exception:
             pass
         # 托盘菜单项 enabled 为动态判断，状态变化后刷新显示
@@ -2799,7 +2815,7 @@ class TPadServerGUI:
                 self.tray_icon.update_menu()
             except Exception:
                 pass
-        print(f'[扫码] 二维码入口已{"恢复可用" if enabled else "禁用（设备已连接）"}')
+        print(f'[扫码] 二维码入口已' + ('恢复可用' if enabled else '禁用（设备已连接）'))
 
     def _qr_entry_is_enabled(self):
         """供托盘菜单动态判断：已连接时不可用"""
@@ -2818,12 +2834,12 @@ class TPadServerGUI:
     def on_qr_busy(self, client_ip):
         """扫码被拒（已有设备连接）回调（子线程调用）：给出明确提示"""
         def _notify():
-            msg = f'已有设备连接，拒绝来自 {client_ip} 的扫码请求。请先断开当前设备。'
+            msg = t('已有设备连接，拒绝来自 {ip} 的扫码请求。请先断开当前设备。', ip=client_ip)
             print('[扫码] ' + msg)
             if self.qr_window and self.qr_window.window.winfo_exists():
-                self.qr_window.show_busy('已有设备连接，扫码被拒绝')
+                self.qr_window.show_busy(t('已有设备连接，扫码被拒绝'))
             else:
-                messagebox.showwarning('扫码被拒绝', msg)
+                messagebox.showwarning(t('扫码被拒绝'), msg)
         try:
             self.root.after(0, _notify)
         except Exception:
@@ -2851,7 +2867,7 @@ class TPadServerGUI:
         if current_conn_code:
             self.open_user_manager(prefill_code=current_conn_code)
         else:
-            messagebox.showinfo('提示', '当前无连接信息可保存')
+            messagebox.showinfo(t('提示'), t('当前无连接信息可保存'))
 
     def on_bind_ask(self):
         """由 WebSocket 线程调用：仅作为 GUI 可用标记，实际弹窗由队列轮询处理"""
@@ -2886,13 +2902,13 @@ class TPadServerGUI:
         except Exception:
             pass
 
-        device_name = req.get('device_name') or '手机'
-        platform = {'mp': '微信小程序', 'harmony': '鸿蒙'}.get(
-            req.get('platform'), req.get('platform') or '手机')
+        device_name = req.get('device_name') or t('手机')
+        platform = {'mp': t('微信小程序'), 'harmony': t('鸿蒙')}.get(
+            req.get('platform'), req.get('platform') or t('手机'))
         future = req.get('future')
 
         win = tk.Toplevel(self.root)
-        win.title('保存为免码连接')
+        win.title(t('保存为免码连接'))
         win.resizable(False, False)
         win.configure(bg='white')
         win.transient(self.root)
@@ -2905,11 +2921,11 @@ class TPadServerGUI:
         y = self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2
         win.geometry(f'{width}x{height}+{x}+{y}')
 
-        tk.Label(win, text="是否保存为免码连接？",
+        tk.Label(win, text=t("是否保存为免码连接？"),
                  font=('微软雅黑', 11, 'bold'), bg='white', fg='#2c3e50').pack(pady=(22, 6))
         tk.Label(win, text=f"{device_name} · {platform} · {req.get('client_ip', '')}",
                  font=('微软雅黑', 9), bg='white', fg='#7f8c8d').pack(pady=(0, 8))
-        tk.Label(win, text='选「是」后需在「绑定用户管理」中点保存才生效；120 秒未操作视为拒绝。',
+        tk.Label(win, text=t('选「是」后需在「绑定用户管理」中点保存才生效；120 秒未操作视为拒绝。'),
                  font=('微软雅黑', 9), bg='white', fg='#95a5a6').pack(pady=(0, 16))
 
         row = tk.Frame(win, bg='white')
@@ -2934,7 +2950,7 @@ class TPadServerGUI:
                     win.destroy()
             except Exception:
                 pass
-            log(f'[绑定确认] {"允许" if allowed else "拒绝"} {device_name}({platform})')
+            log(f'[绑定确认] {t("允许") if allowed else t("拒绝")} {device_name}({platform})')
 
         def accept():
             """选是：关闭确认框，打开绑定用户管理并预填默认信息，保存后回发确认"""
@@ -2973,10 +2989,10 @@ class TPadServerGUI:
             manager.window.protocol('WM_DELETE_WINDOW', on_manager_close)
             log(f'[绑定确认] 已打开绑定用户管理，等待保存: {device_name}({platform})')
 
-        tk.Button(row, text='否', font=('微软雅黑', 10), fg='#7f8c8d', bg='#ecf0f1',
+        tk.Button(row, text=t('否'), font=('微软雅黑', 10), fg='#7f8c8d', bg='#ecf0f1',
                   relief='flat', cursor='hand2', command=lambda: finish(False)
                   ).pack(side='left', padx=8, ipadx=20, ipady=2)
-        tk.Button(row, text='是', font=('微软雅黑', 10, 'bold'), fg='white', bg='#27ae60',
+        tk.Button(row, text=t('是'), font=('微软雅黑', 10, 'bold'), fg='white', bg='#27ae60',
                   relief='flat', cursor='hand2', command=accept
                   ).pack(side='left', padx=8, ipadx=20, ipady=2)
 
@@ -3003,7 +3019,7 @@ class TPadServerGUI:
         """更新图片上传状态显示"""
         size_kb = file_size / 1024
         self.image_status_label.config(
-            text=f"已上传 ({size_kb:.1f} KB)",
+            text=t("已上传 ({size} KB)", size="%.1f" % size_kb),
             fg='#27ae60'
         )
 
@@ -3018,12 +3034,12 @@ class TPadServerGUI:
             # 启用：创建宝剑窗口，初始位置 = 当前系统鼠标位置
             try:
                 color_name = self.sword_color_var.get()
-                if color_name == '自选...' and self._sword_custom_color:
+                if color_name == t('自选...') and self._sword_custom_color:
                     color_rgb = self._sword_custom_color
                 else:
                     color_rgb = self._sword_color_map.get(color_name, (0, 0, 0))
                 sword_cursor_window = SwordCursorOverlay(self.root, line_color=color_rgb)
-                self._apply_sword_color(color_rgb, color_name if color_name != '自选...' else None)
+                self._apply_sword_color(color_rgb, color_name if color_name != t('自选...') else None)
                 double_mouse_enabled = True
                 # 初始宝剑位置设为当前系统鼠标位置
                 sword_cursor_pos = (mouse_controller.position[0], mouse_controller.position[1])
@@ -3034,7 +3050,7 @@ class TPadServerGUI:
                 self.double_mouse_var.set(False)
                 sword_cursor_window = None
                 double_mouse_enabled = False
-                messagebox.showerror('错误', f'宝剑光标启用失败:\n{e}')
+                messagebox.showerror(t('错误'), t('宝剑光标启用失败:\n{err}', err=e))
         else:
             # 关闭：销毁宝剑窗口
             double_mouse_enabled = False
@@ -3051,6 +3067,8 @@ class TPadServerGUI:
     def _apply_sword_color(self, color_rgb, color_name=None):
         """统一入口：应用颜色到宝剑 + 更新色块按钮 + 持久化保存"""
         global sword_cursor_window
+        if color_name:
+            self._sword_color_key = color_name
         self._sword_color_rgb = color_rgb
         # 更新色块按钮
         hex_color = self._rgb_to_hex(color_rgb)
@@ -3072,13 +3090,15 @@ class TPadServerGUI:
                 if os.path.exists(CONFIG_PATH):
                     with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
                         config = json.load(f)
-                # 保存宝剑颜色
-                color_name = self.sword_color_var.get()
+                # 保存宝剑颜色（存中文键，与界面语言无关）
+                color_name = self._sword_color_key
                 config['sword_color'] = {
-                    'name': color_name,              # 如 '红色' 或 '自选...'
+                    'name': color_name,              # 如 '红色' 或 '自选'
                     'rgb': list(self._sword_color_rgb),  # [R, G, B] 数组
                     'custom_rgb': list(self._sword_custom_color) if self._sword_custom_color else None,
                 }
+                # 保存界面语言
+                config['lang'] = get_language()
                 # 保存绑定用户
                 config['bound_users'] = bound_users
                 # 保留扫码绑定设备与开关（由 WebSocket 线程维护）
@@ -3106,8 +3126,9 @@ class TPadServerGUI:
             if custom:
                 self._sword_custom_color = tuple(custom)
 
-            # 更新 UI
-            self.sword_color_var.set(color_name)
+            # 更新 UI（配置里存的是中文键，显示时再翻译）
+            self._sword_color_key = color_name
+            self.sword_color_var.set(t(color_name))
             self._sword_color_rgb = color_rgb
             self.sword_color_btn.config(bg=self._rgb_to_hex(color_rgb))
 
@@ -3116,27 +3137,111 @@ class TPadServerGUI:
         except Exception as e:
             log(f'[配置] 加载失败: {e}')
 
+    def _color_key_of(self, display_name):
+        """下拉框显示名 -> 内部中文键"""
+        for key in self._sword_color_map:
+            if t(key) == display_name:
+                return key
+        return display_name
+
+    def _on_language_change(self, event=None):
+        """标题栏切换语言：立即生效、写入配置并重建界面"""
+        selected = self.lang_var.get()
+        code = None
+        for lang_code, native in LANGUAGES:
+            if native == selected:
+                code = lang_code
+                break
+        if not code or code == get_language():
+            return
+        set_language(code)
+        self._save_config()
+        # 托盘菜单文字是动态取值，这里只需刷新标题与菜单
+        if self.tray_icon is not None:
+            try:
+                self.tray_icon.title = t('百变控制器服务端')
+                self.tray_icon.update_menu()
+            except Exception:
+                pass
+        # 二维码窗口内文案是静态的，切换语言后关闭，下次打开即为新语言
+        self._close_qr_window()
+        self._rebuild_ui()
+        log(f'[语言] 已切换为 {code}')
+
+    def _rebuild_ui(self):
+        """重建界面并恢复运行状态（切换语言时使用）"""
+        snapshot = {
+            'double_mouse': self.double_mouse_var.get(),
+            'color_rgb': self._sword_color_rgb,
+            'color_key': self._sword_color_key,
+            'conn_text': self.conn_label.cget('text'),
+            'image_text': self.image_status_label.cget('text'),
+            'ip_text': self.ip_label.cget('text'),
+            'wifi_text': self.wifi_label.cget('text'),
+            'qr_enabled': self.qr_entry_enabled,
+        }
+        try:
+            for child in list(self.root.winfo_children()):
+                child.destroy()
+        except Exception:
+            pass
+        self.root.title(t("百变控制器 服务端"))
+        self.build_ui()
+        self._refresh_network_label()
+
+        # 恢复网络与 IP 显示（重建后这两项会回到「获取中...」）
+        ip_text = snapshot['ip_text']
+        if server_running and (not ip_text or ip_text == t('获取中...')):
+            ip_text = get_local_ip()
+        self.ip_label.config(text=ip_text)
+        if snapshot['wifi_text']:
+            self.wifi_label.config(text=snapshot['wifi_text'])
+
+        # 恢复颜色、双鼠标、变身图片等状态
+        self.double_mouse_var.set(snapshot['double_mouse'])
+        self._sword_color_rgb = snapshot['color_rgb']
+        self._sword_color_key = snapshot['color_key']
+        if snapshot['color_key'] == '自选':
+            self.sword_color_var.set(t('自选...'))
+        else:
+            self.sword_color_var.set(t(snapshot['color_key']))
+        self.sword_color_btn.config(bg=self._rgb_to_hex(snapshot['color_rgb']))
+        if snapshot['image_text']:
+            self.image_status_label.config(text=snapshot['image_text'])
+        self._set_qr_entry_enabled(snapshot['qr_enabled'])
+
+        # 恢复服务运行状态
+        if server_running:
+            self.status_dot.itemconfig('dot', fill='#27ae60')
+            self.status_label.config(text=t("  服务运行中"), fg='#27ae60')
+            self.conn_label.config(text=snapshot['conn_text'], fg='#27ae60')
+            self.pair_code_label.config(text=pair_code, fg='#e74c3c')
+            self.refresh_btn.config(state='normal')
+            self.wifi_status_label.config(text=t("运行中"), fg='#27ae60')
+            self.wifi_toggle_btn.config(text=t("停止服务"), fg='#e74c3c')
+
     def _on_sword_color_change(self, event=None):
         """颜色下拉框切换回调"""
         color_name = self.sword_color_var.get()
-        if color_name == '自选...':
+        if color_name == t('自选...'):
             self._pick_custom_color()
             return
-        color_rgb = self._sword_color_map.get(color_name, (0, 0, 0))
-        self._apply_sword_color(color_rgb, color_name)
+        color_key = self._color_key_of(color_name)
+        color_rgb = self._sword_color_map.get(color_key, (0, 0, 0))
+        self._apply_sword_color(color_rgb, color_key)
 
     def _pick_custom_color(self):
         """打开系统颜色选择器，自选颜色"""
         # colorchooser 返回 ((R,G,B), '#RRGGBB') 或 (None, None)
         result = colorchooser.askcolor(
             color=self._rgb_to_hex(self._sword_color_rgb),
-            title='选择宝剑颜色'
+            title=t('选择宝剑颜色')
         )
         if result and result[0]:
             color_rgb = (int(result[0][0]), int(result[0][1]), int(result[0][2]))
             self._sword_custom_color = color_rgb
             # 下拉框显示"自选..."
-            self.sword_color_var.set('自选...')
+            self.sword_color_var.set(t('自选...'))
             self._apply_sword_color(color_rgb, '自选')
 
     def on_sword_move(self, pos):
@@ -3236,12 +3341,12 @@ class TPadServerGUI:
         if BLE_LOG_FILE and os.path.exists(BLE_LOG_FILE):
             os.startfile(BLE_LOG_FILE)
         else:
-            messagebox.showinfo('提示', f'日志文件不存在\n路径: {BLE_LOG_FILE}')
+            messagebox.showinfo(t('提示'), t('日志文件不存在\n路径: {path}', path=BLE_LOG_FILE))
 
     def toggle_ble_advertise(self):
         """切换蓝牙广播"""
         if not self.ble_peripheral or not BLE_AVAILABLE:
-            tk.messagebox.showinfo('提示', '蓝牙功能不可用')
+            tk.messagebox.showinfo(t('提示'), t('蓝牙功能不可用'))
             return
         
         if self.ble_peripheral.is_connected():
@@ -3271,29 +3376,29 @@ class TPadServerGUI:
                 print(f'[BLE] 启动广播异常: {e}')
                 self.root.after(0, self._ble_advertising_failed)
 
-        self.ble_status_label.config(text='启动中...', fg='#f39c12')
-        self.ble_advertise_btn.config(text='启动中...', state='disabled')
+        self.ble_status_label.config(text=t('启动中...'), fg='#f39c12')
+        self.ble_advertise_btn.config(text=t('启动中...'), state='disabled')
         threading.Thread(target=start_thread, daemon=True).start()
 
     def _ble_advertising_started(self):
         self.ble_advertising = True
-        self.ble_status_label.config(text='等待连接...', fg='#f39c12')
-        self.ble_advertise_btn.config(text='停止广播', state='normal')
+        self.ble_status_label.config(text=t('等待连接...'), fg='#f39c12')
+        self.ble_advertise_btn.config(text=t('停止广播'), state='normal')
         print('[BLE] 蓝牙广播已启动')
 
     def _ble_advertising_failed(self):
         self.ble_advertising = False
-        self.ble_status_label.config(text='启动失败', fg='#e74c3c')
-        self.ble_advertise_btn.config(text='开启广播', state='normal')
-        tk.messagebox.showerror('错误', '蓝牙广播启动失败，请检查：\n1. 蓝牙已开启\n2. 以管理员身份运行程序\n3. 蓝牙适配器支持 Peripheral 模式')
+        self.ble_status_label.config(text=t('启动失败'), fg='#e74c3c')
+        self.ble_advertise_btn.config(text=t('开启广播'), state='normal')
+        tk.messagebox.showerror(t('错误'), t('蓝牙广播启动失败，请检查：\n1. 蓝牙已开启\n2. 以管理员身份运行程序\n3. 蓝牙适配器支持 Peripheral 模式'))
 
     def _ble_stop_advertising(self):
         """停止蓝牙广播"""
         if self.ble_peripheral:
             self.ble_peripheral.stop()
         self.ble_advertising = False
-        self.ble_status_label.config(text='未开启', fg='#bdc3c7')
-        self.ble_advertise_btn.config(text='开启广播', state='normal')
+        self.ble_status_label.config(text=t('未开启'), fg='#bdc3c7')
+        self.ble_advertise_btn.config(text=t('开启广播'), state='normal')
         print('[BLE] 蓝牙广播已停止')
 
     def _on_ble_connection_change(self, connected):
@@ -3303,12 +3408,12 @@ class TPadServerGUI:
     def _ble_update_connection_status(self, connected):
         if connected:
             self.ble_advertising = False
-            self.ble_status_label.config(text='已连接', fg='#27ae60')
-            self.ble_advertise_btn.config(text='断开', state='normal')
+            self.ble_status_label.config(text=t('已连接'), fg='#27ae60')
+            self.ble_advertise_btn.config(text=t('断开'), state='normal')
             print('[BLE] 蓝牙已连接')
         else:
-            self.ble_status_label.config(text='已断开', fg='#e74c3c')
-            self.ble_advertise_btn.config(text='开启广播', state='normal')
+            self.ble_status_label.config(text=t('已断开'), fg='#e74c3c')
+            self.ble_advertise_btn.config(text=t('开启广播'), state='normal')
             self.ble_advertising = False
             print('[BLE] 蓝牙已断开')
 
@@ -3316,8 +3421,8 @@ class TPadServerGUI:
         if self.ble_peripheral:
             self.ble_peripheral.stop()
         self.ble_advertising = False
-        self.ble_status_label.config(text='未开启', fg='#bdc3c7')
-        self.ble_advertise_btn.config(text='开启广播', state='normal')
+        self.ble_status_label.config(text=t('未开启'), fg='#bdc3c7')
+        self.ble_advertise_btn.config(text=t('开启广播'), state='normal')
 
     def _start_ble_heartbeat(self):
         """启动 BLE 心跳检测定时器"""
@@ -3393,21 +3498,22 @@ class TPadServerGUI:
     def minimize_to_tray(self):
         """最小化到系统托盘"""
         if not TRAY_AVAILABLE:
-            messagebox.showinfo('提示', '系统托盘功能不可用（缺少 pystray 库）')
+            messagebox.showinfo(t('提示'), t('系统托盘功能不可用（缺少 pystray 库）'))
             return
         if self.tray_icon is not None:
             return
         try:
+            # 菜单文字用 lambda 动态取当前语言，切换语言后无需重建托盘图标
             menu = pystray.Menu(
-                pystray.MenuItem('显示主窗口', self._tray_restore, default=True),
-                pystray.MenuItem('显示连接二维码', self._tray_show_qr,
+                pystray.MenuItem(lambda item: t('显示主窗口'), self._tray_restore, default=True),
+                pystray.MenuItem(lambda item: t('显示连接二维码'), self._tray_show_qr,
                                  enabled=lambda item: self._qr_entry_is_enabled()),
-                pystray.MenuItem('退出程序', self._tray_quit)
+                pystray.MenuItem(lambda item: t('退出程序'), self._tray_quit)
             )
             self.tray_icon = pystray.Icon(
                 'baibian_controller',
                 self._create_tray_image(),
-                '百变控制器服务端',
+                t('百变控制器服务端'),
                 menu
             )
             # pystray.run() 会阻塞，放到子线程
@@ -3415,7 +3521,7 @@ class TPadServerGUI:
             self.root.withdraw()  # 隐藏主窗口
         except Exception as e:
             log(f'[托盘] 启动失败: {e}')
-            messagebox.showerror('错误', f'最小化到托盘失败:\n{e}')
+            messagebox.showerror(t('错误'), t('最小化到托盘失败:\n{err}', err=e))
             self.tray_icon = None
 
     def _tray_restore(self, icon=None, item=None):
@@ -3428,7 +3534,7 @@ class TPadServerGUI:
             self.restore_from_tray()
             if connected_clients > 0:
                 # 托盘菜单项已置灰，这里兜底处理点击与连接状态变化的竞态
-                messagebox.showinfo('提示', '已有设备连接。\n请先在主窗口断开当前设备，再显示连接二维码。')
+                messagebox.showinfo(t('提示'), t('已有设备连接。\n请先在主窗口断开当前设备，再显示连接二维码。'))
                 print('[扫码] 托盘请求被拒绝：已有设备连接')
                 return
             self.open_qr_window()
@@ -3490,6 +3596,19 @@ class TPadServerGUI:
     def run(self):
         """运行GUI"""
         self.root.mainloop()
+
+
+def init_language():
+    """启动时确定界面语言：优先配置文件，其次跟随系统语言"""
+    code = system_language()
+    try:
+        config = _read_config_file() or {}
+        saved = config.get('lang')
+        if saved:
+            code = saved
+    except Exception:
+        pass
+    set_language(code)
 
 
 if __name__ == "__main__":
