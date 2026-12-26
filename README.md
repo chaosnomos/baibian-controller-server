@@ -27,6 +27,7 @@
 | 📡 蓝牙连接 | 通过 BLE GATT 服务连接 |
 | 👥 绑定用户 | 管理已绑定手机，固定连接码免重复输入 |
 | 🔽 系统托盘 | 最小化到后台运行，右下角托盘图标控制 |
+| 🌐 多语言界面 | 13 种语言，标题栏一键切换，自动跟随系统语言 |
 
 ## 技术原理
 
@@ -129,16 +130,29 @@ chmod +x build_macos.sh
 - 双击或右键「显示主窗口」恢复界面
 - 右键「退出程序」完全关闭
 
+## 多语言界面
+
+标题栏右上角的下拉框可切换界面语言，选择立即生效并自动记忆：
+
+- 支持 13 种语言：简体中文、繁體中文、English、日本語、한국어、Français、Deutsch、Español、Italiano、Português、Русский、العربية、ไทย
+- 首次启动自动跟随 Windows 系统语言（繁体系统自动使用繁體中文）
+- 覆盖主窗口、扫码连接、绑定用户管理、系统托盘菜单等全部界面
+- 语言选择保存在 `server_config.json` 的 `lang` 字段
+
 ## 预编译版本下载
 
 不想自己编译的用户，可以直接下载预编译版本：
 
-- [V1.5.0 下载](https://github.com/chaosnomos/baibian-controller-server/releases/tag/v1.5.0)
+- [V1.7.0 下载](https://github.com/chaosnomos/baibian-controller-server/releases/tag/v1.7.0)
 - [全部版本](https://github.com/chaosnomos/baibian-controller-server/releases)
 
 下载后可用以下命令验证文件完整性（防篡改）：
 ```powershell
 Get-FileHash .\BaibianController-Server.exe -Algorithm SHA256
+```
+**SHA256（V1.7.0）：**
+```
+C3AC3A4C54BAE1E0D01C4DD5660032F1CA600378DBC1D925380AFCED544D9F08
 ```
 **SHA256（V1.5.0）：**
 ```
@@ -176,6 +190,8 @@ baibian-controller-server/
 ├── server.py              # 主服务端程序（WebSocket + GUI）
 ├── ble_client.py          # 蓝牙 BLE 外设模块
 ├── server.pyw             # 无 CMD 窗口启动入口
+├── i18n.py                # 多语言引擎（语言识别 / 文案加载）
+├── lang_*.py              # 12 个语言词典（en/ja/ko/fr/de/es/it/pt/ru/ar/th/zh_hant）
 ├── requirements.txt       # Python 依赖列表
 ├── TPadServer.spec        # PyInstaller 打包配置
 ├── build.bat              # Windows 打包脚本（含 Inno Setup）
